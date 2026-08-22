@@ -7,6 +7,7 @@ import { InkButton } from '@/components/InkButton';
 import { PaperField } from '@/components/PaperField';
 import { PaperScreen } from '@/components/PaperScreen';
 import { PlayingCard, QuestionText } from '@/components/PlayingCard';
+import { findCard } from '@/domain/cards';
 import type { CategoryId, RevealPolicy } from '@/domain/types';
 import { useAppStore } from '@/store/useAppStore';
 import { colors, radii, spacing, type } from '@/theme/tokens';
@@ -47,14 +48,16 @@ const policyOptions: { key: PolicyChoice; label: string; hint: string }[] = [
 
 export default function AskScreen() {
   const { questionId } = useLocalSearchParams<{ questionId?: string }>();
-  const packs = useAppStore((s) => s.packs);
+  const cards = useAppStore((s) => s.cards);
   const categories = useAppStore((s) => s.categories);
   const partnerName = useAppStore((s) => s.settings.partnerName);
   const ask = useAppStore((s) => s.ask);
 
+  // A pair resolves to one card carrying both prompts, so it can only ever be
+  // sent as a pair.
   const preset = useMemo(
-    () => (questionId ? packs.flatMap((p) => p.questions).find((q) => q.id === questionId) : undefined),
-    [packs, questionId]
+    () => (questionId ? findCard(cards, questionId) : undefined),
+    [cards, questionId]
   );
 
   const [customText, setCustomText] = useState('');
@@ -64,7 +67,8 @@ export default function AskScreen() {
 
   const categoryId = preset ? preset.categoryId : customCategory;
   const category = categories.find((c) => c.id === categoryId);
-  const text = preset ? preset.text : customText.trim();
+  const parts = preset ? preset.parts : [customText.trim()];
+  const text = parts[0];
 
   async function sealAndSend() {
     if (!text || sending) return;
@@ -74,6 +78,7 @@ export default function AskScreen() {
       categoryId,
       text,
       isCustom: !preset,
+      parts: parts.length > 1 ? parts : null,
       revealPolicy: policyFrom(choice),
     });
     router.replace({ pathname: '/exchange/[exchangeId]/answer', params: { exchangeId: exchange.id } });
@@ -84,7 +89,7 @@ export default function AskScreen() {
       <ScrollView contentContainerStyle={styles.scroll} testID="ask-screen">
         <PlayingCard category={category} style={styles.card}>
           {preset ? (
-            <QuestionText>{preset.text}</QuestionText>
+            <PartsPreview parts={preset.parts} />
           ) : (
             <PaperField
               placeholder="Write your question…"
@@ -146,9 +151,31 @@ export default function AskScreen() {
           disabled={!text}
           testID="seal-send"
         />
-        <Text style={[type.small, styles.note]}>You’ll answer it too — neither of you peeks until the reveal.</Text>
+        <Text style={[type.small, styles.note]}>
+          {parts.length > 1
+            ? 'You’ll both answer the guess and the truth before anything opens.'
+            : 'You’ll answer it too — neither of you peeks until the reveal.'}
+        </Text>
       </ScrollView>
     </PaperScreen>
+  );
+}
+
+// A pair shows both prompts on the one card it is: the guess first, then the
+// question it is guessing at.
+function PartsPreview({ parts }: { parts: string[] }) {
+  if (parts.length === 1) return <QuestionText>{parts[0]}</QuestionText>;
+  return (
+    <View style={styles.parts}>
+      {parts.map((part, i) => (
+        <View key={i} style={styles.part}>
+          <Text style={[type.label, styles.partLabel]}>
+            {i + 1} of {parts.length} · {i === 0 ? 'the guess' : 'the truth'}
+          </Text>
+          <Text style={[type.title, styles.partText]}>{part}</Text>
+        </View>
+      ))}
+    </View>
   );
 }
 
@@ -164,6 +191,10 @@ const styles = StyleSheet.create({
     lineHeight: 30,
     textAlign: 'center',
   },
+  parts: { gap: spacing.lg, alignSelf: 'stretch' },
+  part: { gap: 4, alignItems: 'center' },
+  partLabel: { color: colors.inkSoft, fontSize: 10 },
+  partText: { color: colors.ink, fontSize: 18, lineHeight: 25, textAlign: 'center' },
   section: { gap: spacing.sm },
   sectionTitle: { color: colors.inkSoft },
   chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },

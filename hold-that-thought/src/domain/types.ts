@@ -67,6 +67,12 @@ export interface Answer {
   // It rides on the answer document, so like the text it stays sealed until the
   // reveal — your partner never learns you passed while they are still writing.
   passed?: boolean;
+  // Both halves of a pair card, in part order. A pair is answered in one sealed
+  // pass, so it is one Answer with two texts rather than two answers — which is
+  // what keeps the whole existing state machine, reveal policy and pass
+  // behaviour intact. `text` mirrors texts[0] for anything that renders a
+  // single answer. Read it through answerParts(); null when single-part.
+  texts?: string[] | null;
 }
 
 export interface Exchange {
@@ -75,10 +81,16 @@ export interface Exchange {
   askerId: string;
   responderId: string;
   question: {
-    questionId: string | null; // null = custom question
+    // null = custom question. For a pair, the id of its prediction half — the
+    // card is asked by that id, and both prompts are snapshotted in `parts`.
+    questionId: string | null;
     categoryId: CategoryId;
     text: string;
     isCustom: boolean;
+    // A pair card: two prompts — a prediction about your partner, then your own
+    // reality — answered and sealed together, revealed side by side. `text`
+    // mirrors parts[0]. Read it through questionParts(); null when single-part.
+    parts?: string[] | null;
   };
   revealPolicy: RevealPolicy;
   // Persisted as a query cache; the truth is always statusOf() in exchangeMachine.
@@ -90,6 +102,21 @@ export interface Exchange {
   answeredBy?: string[];
   createdAt: number;
   revealedAt: number | null;
+}
+
+// A two-card perception-versus-reality sequence. Both prompts are answered and
+// locked before either is shown, so neither person can adjust after hearing the
+// other. The reveal puts each prediction beside the answer it tried to predict
+// — never scored, never framed as who-knows-whom-better.
+export interface PairSequence {
+  id: string;
+  packId: string;
+  /** What the prediction is testing, for the reveal header. */
+  perception: string;
+  /** Answered and sealed first: what you think your partner's answer will be. */
+  predictionQuestionId: string;
+  /** Answered and sealed second: your own answer. */
+  realityQuestionId: string;
 }
 
 export type TimelineKind = 'awaiting_you' | 'awaiting_partner' | 'locked' | 'ready' | 'revealed';

@@ -1,6 +1,6 @@
 import type { Clock } from '@/domain/clock';
 import { systemClock } from '@/domain/clock';
-import { canAnswer } from '@/domain/exchangeMachine';
+import { canAnswer, questionParts } from '@/domain/exchangeMachine';
 import type { Exchange } from '@/domain/types';
 import { PARTNER } from '@/domain/types';
 
@@ -14,6 +14,9 @@ const PENDING_KEY = 'htt:pendingPartnerAnswers';
 interface PendingAnswer {
   exchangeId: string;
   text: string;
+  /** One entry per prompt on a pair card. Absent on answers queued before
+   *  pair cards existed, and on ordinary single-prompt questions. */
+  texts?: string[];
   dueAt: number;
 }
 
@@ -54,9 +57,15 @@ export class MockPartnerService implements PartnerService {
       ? 3_000
       : 45_000 + Math.floor(Math.random() * 135_000); // 45s – 3min
     const seed = hashCode(exchange.id);
+    // A pair gets one answer per prompt, drawn from different points in the
+    // bank so Alex does not guess and answer with the same sentence.
+    const texts = questionParts(exchange).map((_, i) =>
+      pickPartnerAnswer(exchange.question.categoryId, seed + i * 7919)
+    );
     const pending: PendingAnswer = {
       exchangeId: exchange.id,
-      text: pickPartnerAnswer(exchange.question.categoryId, seed),
+      text: texts[0],
+      texts,
       dueAt: now + delay,
     };
     const all = await this.pending();
@@ -79,9 +88,11 @@ export class MockPartnerService implements PartnerService {
     for (const p of due) {
       const exchange = await this.repo.get(p.exchangeId);
       if (exchange && canAnswer(exchange, PARTNER)) {
+        const texts = p.texts ?? [p.text];
         await this.repo.submitAnswer(p.exchangeId, {
           authorId: PARTNER,
-          text: p.text,
+          text: texts[0],
+          texts: texts.length > 1 ? texts : null,
           answeredAt: now,
         });
       }

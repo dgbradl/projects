@@ -9,7 +9,8 @@ import { InkButton } from '@/components/InkButton';
 import { PaperScreen } from '@/components/PaperScreen';
 import { CardBack, PlayingCard } from '@/components/PlayingCard';
 import { RevealHoldButton } from '@/components/RevealHoldButton';
-import { statusOf } from '@/domain/exchangeMachine';
+import { findCard } from '@/domain/cards';
+import { answerParts, questionParts, statusOf } from '@/domain/exchangeMachine';
 import type { Answer } from '@/domain/types';
 import { getRepos, useAppStore } from '@/store/useAppStore';
 import { colors, spacing, type } from '@/theme/tokens';
@@ -27,7 +28,7 @@ export default function RevealScreen() {
   const partnerName = useAppStore((s) => s.settings.partnerName);
   const now = useAppStore((s) => s.now);
   const reveal = useAppStore((s) => s.reveal);
-  const packs = useAppStore((s) => s.packs);
+  const cards = useAppStore((s) => s.cards);
   const myId = useAppStore((s) => s.myId);
   const partnerId = useAppStore((s) => s.partnerId);
 
@@ -39,15 +40,14 @@ export default function RevealScreen() {
   const [offerDismissed, setOfferDismissed] = useState(false);
 
   // A Deep card earns a gentler exit than "Next Question". Intensity is not
-  // snapshotted on the exchange, so it is looked up by question id — which is
+  // snapshotted on the exchange, so it is looked up by card id — which is
   // stable content, not a position. Custom questions have no intensity, and a
   // retired question resolves to nothing; both fall back to the plain footer.
   const isDeep = useMemo(() => {
     const questionId = exchange?.question.questionId;
     if (!questionId) return false;
-    const question = packs.flatMap((p) => p.questions).find((q) => q.id === questionId);
-    return question?.intensity === 3;
-  }, [packs, exchange?.question.questionId]);
+    return findCard(cards, questionId)?.intensity === 3;
+  }, [cards, exchange?.question.questionId]);
 
   const status = exchange ? statusOf(exchange, now) : null;
   const simultaneous = exchange?.revealPolicy.mode === 'simultaneous';
@@ -91,6 +91,9 @@ export default function RevealScreen() {
   // reads as either oblivious or pointed. Same fact either way — a pass IS an
   // answer, and the line still says both of you gave one — just not a fanfare.
   const gentle = isDeep || mine?.passed === true || theirs?.passed === true;
+
+  const parts = questionParts(exchange);
+  const isPairCard = parts.length > 1;
 
   async function open() {
     if (!exchange) return;
@@ -159,16 +162,46 @@ export default function RevealScreen() {
               front={<CardBack style={styles.cardSize} label="TOGETHER" />}
               back={
                 <PlayingCard category={category} style={styles.cardSize}>
-                  <Text style={[type.title, styles.questionSmall]}>{exchange.question.text}</Text>
-                  <View style={styles.answerBlock}>
-                    <Text style={[type.label, styles.who]}>Your answer</Text>
-                    <AnswerBody answer={mine} />
-                  </View>
-                  <View style={styles.divider} />
-                  <View style={styles.answerBlock}>
-                    <Text style={[type.label, styles.who]}>{partnerName}’s answer</Text>
-                    <AnswerBody answer={theirs} slant />
-                  </View>
+                  {isPairCard ? (
+                    <>
+                      {/* Each guess sits beside the answer it was guessing at —
+                          not beside its own author's answer. */}
+                      <Text style={[type.title, styles.questionSmall]}>{parts[1]}</Text>
+                      <View style={styles.answerBlock}>
+                        <Text style={[type.label, styles.who]}>You guessed</Text>
+                        <AnswerBody answer={mine} part={0} />
+                      </View>
+                      <View style={styles.answerBlock}>
+                        <Text style={[type.label, styles.who]}>{partnerName} said</Text>
+                        <AnswerBody answer={theirs} part={1} slant />
+                      </View>
+                      <View style={styles.divider} />
+                      <View style={styles.answerBlock}>
+                        <Text style={[type.label, styles.who]}>{partnerName} guessed</Text>
+                        <AnswerBody answer={theirs} part={0} slant />
+                      </View>
+                      <View style={styles.answerBlock}>
+                        <Text style={[type.label, styles.who]}>You said</Text>
+                        <AnswerBody answer={mine} part={1} />
+                      </View>
+                      <Text style={[type.small, styles.noScore]}>
+                        Not a score — just what each of you saw.
+                      </Text>
+                    </>
+                  ) : (
+                    <>
+                      <Text style={[type.title, styles.questionSmall]}>{exchange.question.text}</Text>
+                      <View style={styles.answerBlock}>
+                        <Text style={[type.label, styles.who]}>Your answer</Text>
+                        <AnswerBody answer={mine} />
+                      </View>
+                      <View style={styles.divider} />
+                      <View style={styles.answerBlock}>
+                        <Text style={[type.label, styles.who]}>{partnerName}’s answer</Text>
+                        <AnswerBody answer={theirs} slant />
+                      </View>
+                    </>
+                  )}
                 </PlayingCard>
               }
             />
@@ -217,13 +250,20 @@ export default function RevealScreen() {
 
 // A pass is an answer, so it gets the same slot — just said plainly rather than
 // rendered as empty handwriting.
-function AnswerBody({ answer, slant }: { answer: Answer | undefined; slant?: boolean }) {
+function AnswerBody({
+  answer,
+  part = 0,
+  slant,
+}: {
+  answer: Answer | undefined;
+  part?: number;
+  slant?: boolean;
+}) {
   if (answer?.passed) {
     return <Text style={[type.body, styles.passed]}>Passed on this one.</Text>;
   }
-  return (
-    <Text style={[type.hand, styles.answer, slant && styles.theirSlant]}>{answer?.text || '—'}</Text>
-  );
+  const text = answer ? (answerParts(answer)[part] ?? '') : '';
+  return <Text style={[type.hand, styles.answer, slant && styles.theirSlant]}>{text || '—'}</Text>;
 }
 
 const styles = StyleSheet.create({
@@ -245,4 +285,5 @@ const styles = StyleSheet.create({
   nextLink: { color: colors.ink, textAlign: 'center', textDecorationLine: 'underline', fontSize: 15 },
   passed: { color: colors.inkSoft, textAlign: 'center', fontStyle: 'italic' },
   afterDeep: { gap: spacing.md, marginTop: spacing.sm },
+  noScore: { color: colors.inkSoft, textAlign: 'center', fontStyle: 'italic', marginTop: spacing.md },
 });

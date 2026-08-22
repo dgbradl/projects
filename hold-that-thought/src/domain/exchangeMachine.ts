@@ -25,6 +25,26 @@ export function statusOf(e: Exchange, now: number, bothPresent = false): Exchang
   }
 }
 
+// ── Multi-part (pair) cards ─────────────────────────────────────────────────
+// A pair is one exchange carrying two prompts, answered in a single sealed
+// pass. Nothing above needs to know: the status machine counts answers, and a
+// pair still produces exactly one answer per person. These two readers are the
+// only place the single/multi difference is resolved.
+
+export function questionParts(e: Exchange): string[] {
+  const parts = e.question.parts;
+  return parts && parts.length > 0 ? parts : [e.question.text];
+}
+
+export function answerParts(a: Answer): string[] {
+  const texts = a.texts;
+  return texts && texts.length > 0 ? texts : [a.text];
+}
+
+export function isPair(e: Exchange): boolean {
+  return questionParts(e).length > 1;
+}
+
 export function hasAnswered(e: Exchange, authorId: string): boolean {
   return authorId in e.answers;
 }

@@ -6,22 +6,23 @@ import { BottomBar } from '@/components/BottomBar';
 import { CategoryIcon, Dice, Sparkle } from '@/components/Icons';
 import { categoryColor } from '@/components/CategoryChip';
 import { PaperScreen } from '@/components/PaperScreen';
+import { cardsIn } from '@/domain/cards';
 import type { CategoryId } from '@/domain/types';
 import { useAppStore } from '@/store/useAppStore';
 import { colors, radii, spacing, type } from '@/theme/tokens';
 
 export default function BrowseScreen() {
   const categories = useAppStore((s) => s.categories);
-  const packs = useAppStore((s) => s.packs);
+  const cards = useAppStore((s) => s.cards);
   const [filter, setFilter] = useState<CategoryId | 'all'>('all');
 
   const shown = filter === 'all' ? categories : categories.filter((c) => c.id === filter);
 
+  // Draws from cards, not questions: half a pair must never be dealt alone.
   function surpriseMe() {
-    const all = packs.flatMap((p) => p.questions);
-    if (all.length === 0) return;
-    const q = all[Math.floor(Math.random() * all.length)];
-    router.push({ pathname: '/ask', params: { questionId: q.id } });
+    if (cards.length === 0) return;
+    const card = cards[Math.floor(Math.random() * cards.length)];
+    router.push({ pathname: '/ask', params: { questionId: card.id } });
   }
 
   return (
@@ -50,7 +51,7 @@ export default function BrowseScreen() {
 
         <View style={styles.rows}>
           {shown.map((cat) => {
-            const count = packs.filter((p) => p.categoryId === cat.id).reduce((n, p) => n + p.questions.length, 0);
+            const count = cardsIn(cards, cat.id).length;
             return (
               <Pressable
                 key={cat.id}

@@ -89,6 +89,7 @@ export class FirebaseExchangeRepository implements ExchangeRepository {
       text: answer.text,
       answeredAt: answer.answeredAt,
       passed: answer.passed === true,
+      texts: answer.texts ?? null,
     });
     await updateDoc(exchangeDoc(this.db, this.coupleId, exchangeId), {
       answeredBy: Object.keys(next.answers),
@@ -157,6 +158,7 @@ export class FirebaseExchangeRepository implements ExchangeRepository {
         text: data.text as string,
         answeredAt: data.answeredAt as number,
         passed: data.passed === true,
+        texts: (data.texts as string[] | null | undefined) ?? null,
       };
       this.answerCache.set(key, answer);
       return answer;

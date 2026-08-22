@@ -3,6 +3,8 @@ import { create } from 'zustand';
 import { type Repositories, bindCouple, createFirebaseRepositories, createLocalRepositories, shouldUseFirebase } from '@/data';
 import { asyncStorageKV } from '@/data/local/asyncStorageKV';
 import { getJSON, setJSON } from '@/data/local/storage';
+import { toCards, type Card } from '@/domain/cards';
+import { pairSequences } from '@/data/seed';
 import { newId } from '@/domain/ids';
 import { SignInCancelledError } from '@/data/repositories';
 import type {
@@ -47,6 +49,8 @@ export interface AskInput {
   categoryId: CategoryId;
   text: string;
   isCustom: boolean;
+  /** Both prompts for a pair card; null for an ordinary one. */
+  parts: string[] | null;
   revealPolicy: RevealPolicy;
 }
 
@@ -69,6 +73,8 @@ interface AppState {
   partnerId: string | null;
   exchanges: Exchange[];
   packs: QuestionPack[];
+  /** What the decks deal: packs with each pair folded into one card. */
+  cards: Card[];
   categories: Category[];
   settings: Settings;
   now: number;
@@ -82,7 +88,7 @@ interface AppState {
   signOut(): Promise<void>;
   clearAuthError(): void;
   ask(input: AskInput): Promise<Exchange>;
-  answer(exchangeId: string, text: string): Promise<void>;
+  answer(exchangeId: string, texts: string[]): Promise<void>;
   pass(exchangeId: string): Promise<void>;
   reveal(exchangeId: string): Promise<void>;
   resetAll(): Promise<void>;
@@ -142,6 +148,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   partnerId: PARTNER,
   exchanges: [],
   packs: [],
+  cards: [],
   categories: [],
   settings: defaultSettings,
   now: Date.now(),
@@ -159,6 +166,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     set({
       settings: { ...defaultSettings, ...settings },
       packs,
+      cards: toCards(packs, pairSequences),
       categories,
       user,
       authStatus: user ? 'signed_in' : 'signed_out',
@@ -265,6 +273,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         categoryId: input.categoryId,
         text: input.text,
         isCustom: input.isCustom,
+        parts: input.parts,
       },
       revealPolicy: input.revealPolicy,
       status: 'asked',
@@ -277,10 +286,13 @@ export const useAppStore = create<AppState>((set, get) => ({
     return exchange;
   },
 
-  async answer(exchangeId, text) {
+  // One answer per person, however many prompts the card carries. `text` stays
+  // the first part so anything rendering a single answer keeps working.
+  async answer(exchangeId, texts) {
     await repos.exchanges.submitAnswer(exchangeId, {
       authorId: get().myId,
-      text,
+      text: texts[0] ?? '',
+      texts: texts.length > 1 ? texts : null,
       answeredAt: Date.now(),
     });
   },
@@ -291,6 +303,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     await repos.exchanges.submitAnswer(exchangeId, {
       authorId: get().myId,
       text: '',
+      texts: null,
       answeredAt: Date.now(),
       passed: true,
     });

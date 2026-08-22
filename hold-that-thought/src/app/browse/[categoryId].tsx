@@ -7,19 +7,18 @@ import Animated, { runOnJS, useAnimatedStyle, useSharedValue, withSpring, withTi
 import { InkButton } from '@/components/InkButton';
 import { PaperScreen } from '@/components/PaperScreen';
 import { PlayingCard, QuestionText } from '@/components/PlayingCard';
+import { cardsIn } from '@/domain/cards';
 import type { CategoryId } from '@/domain/types';
 import { useAppStore } from '@/store/useAppStore';
 import { colors, spacing, type } from '@/theme/tokens';
 
 export default function CategoryDeckScreen() {
   const { categoryId } = useLocalSearchParams<{ categoryId: CategoryId }>();
-  const packs = useAppStore((s) => s.packs);
+  const allCards = useAppStore((s) => s.cards);
   const categories = useAppStore((s) => s.categories);
   const category = categories.find((c) => c.id === categoryId);
-  const questions = useMemo(
-    () => packs.filter((p) => p.categoryId === categoryId).flatMap((p) => p.questions),
-    [packs, categoryId]
-  );
+  // Cards, not questions: a pair is one card in the deck, never two.
+  const questions = useMemo(() => cardsIn(allCards, categoryId), [allCards, categoryId]);
   const [index, setIndex] = useState(0);
   const question = questions[index];
 
@@ -68,7 +67,18 @@ export default function CategoryDeckScreen() {
         <GestureDetector gesture={swipe}>
           <Animated.View style={cardStyle}>
             <PlayingCard category={category} style={styles.card} testID="deck-card">
-              <QuestionText>{question.text}</QuestionText>
+              {question.parts.length > 1 ? (
+                <View style={styles.parts}>
+                  <Text style={[type.label, styles.pairTag]}>A pair · answered together</Text>
+                  {question.parts.map((part, i) => (
+                    <Text key={i} style={[type.title, styles.partText]}>
+                      {part}
+                    </Text>
+                  ))}
+                </View>
+              ) : (
+                <QuestionText>{question.parts[0]}</QuestionText>
+              )}
             </PlayingCard>
           </Animated.View>
         </GestureDetector>
@@ -104,6 +114,9 @@ const styles = StyleSheet.create({
   counter: { color: colors.ink, textAlign: 'center', opacity: 0.7 },
   hint: { color: colors.ink, textAlign: 'center', fontStyle: 'italic', opacity: 0.65 },
   card: { minHeight: 260 },
+  parts: { gap: spacing.md, alignSelf: 'stretch' },
+  pairTag: { color: colors.inkSoft, fontSize: 10, textAlign: 'center' },
+  partText: { color: colors.ink, fontSize: 17, lineHeight: 24, textAlign: 'center' },
   controls: { gap: spacing.md },
   row: { flexDirection: 'row', gap: spacing.md },
   half: { flex: 1 },

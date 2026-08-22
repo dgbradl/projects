@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  answerParts,
   canAnswer,
   canReveal,
   msUntilReveal,
+  isPair,
+  questionParts,
   statusOf,
   timelineKindOf,
   withAnswer,
@@ -160,5 +163,63 @@ describe('passing', () => {
   it('cannot be taken back once written', () => {
     const e = pass(makeExchange(), ME);
     expect(() => withAnswer(e, { authorId: ME, text: 'actually…', answeredAt: T0 + 5000 })).toThrow();
+  });
+});
+
+// A pair is one exchange carrying two prompts, answered in a single sealed
+// pass. It must stay invisible to the status machine — that is the property
+// that lets it inherit reveal policies, presence and passing for free.
+describe('pair cards', () => {
+  function makePair(): Exchange {
+    const e = makeExchange();
+    return {
+      ...e,
+      question: { ...e.question, text: 'Your guess?', parts: ['Your guess?', 'The truth?'] },
+    };
+  }
+
+  const answerPair = (e: Exchange, who: string) =>
+    withAnswer(e, {
+      authorId: who,
+      text: `${who} guess`,
+      texts: [`${who} guess`, `${who} truth`],
+      answeredAt: T0 + 1000,
+    });
+
+  it('reads both prompts, and one prompt for an ordinary question', () => {
+    expect(questionParts(makePair())).toEqual(['Your guess?', 'The truth?']);
+    expect(questionParts(makeExchange())).toEqual(['Test?']);
+    expect(isPair(makePair())).toBe(true);
+    expect(isPair(makeExchange())).toBe(false);
+  });
+
+  it('is still one answer per person, so the status machine is unchanged', () => {
+    const half = answerPair(makePair(), ME);
+    expect(statusOf(half, T0 + 2000)).toBe('one_answered');
+    expect(canAnswer(half, ME)).toBe(false);
+
+    const both = answerPair(half, PARTNER);
+    expect(statusOf(both, T0 + 2000)).toBe('revealable');
+  });
+
+  it('keeps each part addressable, and falls back to text when single-part', () => {
+    const both = answerPair(answerPair(makePair(), ME), PARTNER);
+    expect(answerParts(both.answers[ME])).toEqual(['me guess', 'me truth']);
+    expect(answerParts(both.answers[PARTNER])[1]).toBe('partner truth');
+
+    const single = answered(makeExchange(), ME);
+    expect(answerParts(single.answers[ME])).toEqual(['me says']);
+  });
+
+  it('can be passed on as a whole card', () => {
+    const passed = withAnswer(makePair(), {
+      authorId: ME,
+      text: '',
+      texts: null,
+      answeredAt: T0 + 1000,
+      passed: true,
+    });
+    expect(statusOf(passed, T0 + 2000)).toBe('one_answered');
+    expect(answerParts(passed.answers[ME])).toEqual(['']);
   });
 });

@@ -1,11 +1,10 @@
-// Card metadata from the enhanced question bank that the app does not act on
-// yet. Recorded here because it is a property of the seeded content — which
-// card is which — and would otherwise live only in an external document.
+// Card metadata from the enhanced question bank: which cards are which.
+// A property of the seeded content, so it lives beside the content.
 //
-// Nothing reads these yet. Two future milestones will:
-//   - pairSequences: the locked prediction-vs-reality reveal. Both cards are
-//     answered and sealed before either is shown; the reveal displays each
-//     prediction beside the answer it tried to predict, with no scoring.
+// pairSequences is read by toCards(), which collapses each pair's two
+// questions into the single card they are asked, answered and revealed as.
+//
+// grenadeQuestionIds is not read yet. A future milestone will:
 //   - grenadeQuestionIds: cards whose answers can change how a couple
 //     understands the relationship. They must never appear in a random draw
 //     without an explicit opt-in, and want a two-party consent step before
@@ -14,16 +13,7 @@
 // seedContent.test.ts asserts every id below still exists, so re-ordering or
 // re-wording a deck cannot silently break the mapping.
 
-export interface PairSequence {
-  id: string;
-  packId: string;
-  /** What the prediction is testing, for the future reveal header. */
-  perception: string;
-  /** Answered and sealed first: what you think your partner's answer will be. */
-  predictionQuestionId: string;
-  /** Answered and sealed second: your own answer. */
-  realityQuestionId: string;
-}
+import type { PairSequence } from '@/domain/types';
 
 export const pairSequences: PairSequence[] = [
   {

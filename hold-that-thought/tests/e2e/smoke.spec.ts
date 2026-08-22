@@ -192,6 +192,63 @@ test('a Deep card can be passed on, and offers a gentler exit after the reveal',
   await expect(page.getByTestId('next-question-link')).toBeVisible();
 });
 
+test('a pair is asked, answered and revealed as one card', async ({ page }) => {
+  // P1's prediction half. Asking by that id must produce ONE two-part card.
+  await ready(page, '/ask?questionId=starter-relationship-q35');
+  await expect(page.getByTestId('ask-screen')).toBeVisible();
+  await expect(page.getByText('1 of 2 · the guess')).toBeVisible();
+  await expect(page.getByText('2 of 2 · the truth')).toBeVisible();
+  await page.screenshot({ path: `${SHOTS}/13-ask-pair.png`, fullPage: true });
+  await page.getByTestId('seal-send').click();
+
+  // part 1: the guess. No "I'm Done" yet — there is another prompt behind it.
+  await expect(page.getByTestId('answer-screen')).toBeVisible();
+  await expect(page.getByText('1 of 2 · your guess')).toBeVisible();
+  await expect(page.getByTestId('seal-answer')).toHaveCount(0);
+  await page.getByTestId('answer-input').fill('You will say when we cook together.');
+  await page.screenshot({ path: `${SHOTS}/14-pair-guess.png`, fullPage: true });
+  await page.getByTestId('seal-part').click();
+
+  // part 2: your own answer. The guess is sealed — there is no way back to it.
+  await expect(page.getByText('2 of 2 · your own answer')).toBeVisible();
+  await expect(page.getByTestId('seal-part')).toHaveCount(0);
+  await expect(page.getByTestId('answer-input')).toHaveValue('');
+  await page.getByTestId('answer-input').fill('Driving home late, both of us quiet.');
+  await page.getByTestId('seal-answer').click();
+
+  // the reveal crosses them: each guess beside the answer it was guessing at
+  await expect(page.getByTestId('open-cards')).toBeVisible({ timeout: 30_000 });
+  await page.getByTestId('open-cards').click();
+  await expect(page.getByTestId('revealed-cards')).toBeVisible();
+  await expect(page.getByText('You guessed')).toBeVisible();
+  await expect(page.getByText('Alex said')).toBeVisible();
+  await expect(page.getByText('Alex guessed')).toBeVisible();
+  await expect(page.getByText('You said')).toBeVisible();
+  await expect(page.getByText('You will say when we cook together.')).toBeVisible();
+  await expect(page.getByText('Driving home late, both of us quiet.')).toBeVisible();
+  await expect(page.getByText('Not a score — just what each of you saw.')).toBeVisible();
+  await page.waitForTimeout(1800); // let the flip ceremony finish
+  await page.screenshot({ path: `${SHOTS}/15-pair-revealed.png`, fullPage: true });
+});
+
+test('a pair takes one slot in its deck, not two', async ({ page }) => {
+  await ready(page, '/browse/relationship');
+  await expect(page.getByTestId('deck-screen')).toBeVisible();
+  // 40 questions, one pair folded into a single card.
+  await expect(page.getByText('1 of 39')).toBeVisible();
+
+  // and it deals as one card carrying both prompts
+  const pairTag = page.getByText('A pair · answered together');
+  for (let i = 0; i < 39 && !(await pairTag.isVisible()); i++) {
+    await page.getByTestId('next-question').click();
+  }
+  await expect(pairTag).toBeVisible();
+  await page.screenshot({ path: `${SHOTS}/16-deck-pair.png`, fullPage: true });
+  await page.getByTestId('ask-this').click();
+  await expect(page.getByTestId('ask-screen')).toBeVisible();
+  await expect(page.getByText('2 of 2 · the truth')).toBeVisible();
+});
+
 test('custom question with scheduled reveal shows sealed countdown', async ({ page }) => {
   await ready(page, '/');
   await page.getByTestId('ask-own-button').click();
