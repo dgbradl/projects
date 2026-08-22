@@ -1,4 +1,4 @@
-import type { Answer, Category, Exchange, QuestionPack, User } from '@/domain/types';
+import type { Answer, Category, Couple, Exchange, Invite, QuestionPack, User } from '@/domain/types';
 
 // THE BACKEND BOUNDARY.
 // Screens and the store only ever touch these interfaces. Today they are backed
@@ -47,6 +47,19 @@ export interface AuthService {
   signOut(): Promise<void>;
   /** False when no OAuth client ID is present for this platform. */
   isGoogleConfigured(): boolean;
+}
+
+// Pairing. Two accounts become a couple when one creates an invite code and the
+// other redeems it. Everything below the couple — exchanges, answers, presence —
+// is readable only by its members, enforced by security rules rather than by the
+// client being polite.
+export interface CoupleRepository {
+  /** The couple this user belongs to, or null while unpaired. Push-based. */
+  subscribe(userId: string, cb: (couple: Couple | null) => void): () => void;
+  /** Mint a fresh single-use code for a partner to redeem. */
+  createInvite(userId: string): Promise<Invite>;
+  /** Join the couple behind `code`. Throws InviteInvalidError if it will not do. */
+  redeemInvite(userId: string, code: string): Promise<Couple>;
 }
 
 /** Thrown when the user closes the Google consent screen without finishing. */

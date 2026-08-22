@@ -53,9 +53,14 @@ export type ExchangeStatus =
   | 'revealed';
 
 export interface Answer {
-  authorId: string; // 'me' | 'partner' for now; Firebase uid later
+  authorId: string; // 'me' | 'partner' locally; a Firebase uid once paired
   text: string;
   answeredAt: number;
+  // True when we know this author has answered but are not allowed to read the
+  // text yet — the reveal has not fired, and the security rules withhold it.
+  // `text` is '' in that case. The domain only ever counts answers, so every
+  // status calculation still works; no screen renders text before 'revealed'.
+  redacted?: boolean;
 }
 
 export interface Exchange {
@@ -73,6 +78,10 @@ export interface Exchange {
   // Persisted as a query cache; the truth is always statusOf() in exchangeMachine.
   status: ExchangeStatus;
   answers: Record<string, Answer>;
+  // Who has answered, independent of whose text we can read. Locally this is
+  // just Object.keys(answers); when synced it is the field that lets a partner
+  // see "they've answered" without seeing what they said.
+  answeredBy?: string[];
   createdAt: number;
   revealedAt: number | null;
 }
@@ -115,3 +124,28 @@ export interface StoredSession {
 }
 
 export type AuthStatus = 'restoring' | 'signed_out' | 'signing_in' | 'signed_in';
+
+// ── Couples ─────────────────────────────────────────────────────────────────
+// Two accounts linked by an invite code. Every exchange lives under a couple,
+// and the security rules key off `memberIds`.
+
+export interface Couple {
+  id: string;
+  memberIds: string[];
+  createdAt: number;
+}
+
+export interface Invite {
+  code: string;
+  coupleId: string;
+  createdAt: number;
+  expiresAt: number;
+}
+
+/** Thrown when an invite code is unknown, expired, or already redeemed. */
+export class InviteInvalidError extends Error {
+  constructor(message = 'That code did not work. Ask for a fresh one.') {
+    super(message);
+    this.name = 'InviteInvalidError';
+  }
+}
