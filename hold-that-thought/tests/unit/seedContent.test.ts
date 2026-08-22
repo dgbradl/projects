@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
-import { categories, partnerAnswerBanks, pickPartnerAnswer, seedPacks } from '@/data/seed';
+import {
+  categories,
+  grenadeQuestionIds,
+  pairSequences,
+  partnerAnswerBanks,
+  pickPartnerAnswer,
+  seedPacks,
+} from '@/data/seed';
 import type { CategoryId } from '@/domain/types';
 
 describe('seed content', () => {
@@ -9,9 +16,9 @@ describe('seed content', () => {
     expect(seedPacks).toHaveLength(7);
   });
 
-  it('every pack has 30 well-formed free questions in its own category', () => {
+  it('every pack has 40 well-formed free questions in its own category', () => {
     for (const pack of seedPacks) {
-      expect(pack.questions).toHaveLength(30);
+      expect(pack.questions).toHaveLength(40);
       expect(pack.price).toBeNull();
       for (const q of pack.questions) {
         expect(q.packId).toBe(pack.id);
@@ -33,6 +40,21 @@ describe('seed content', () => {
     for (const pack of seedPacks) {
       const levels = pack.questions.map((q) => q.intensity);
       expect(levels).toEqual([...levels].sort());
+    }
+  });
+
+  // Exchanges persist question.questionId, so ids must be explicit content —
+  // never a function of array position. Re-ordering a deck must not renumber it.
+  it('question ids are explicit and independent of position', () => {
+    for (const pack of seedPacks) {
+      for (const q of pack.questions) {
+        expect(q.id.startsWith(`${pack.id}-`)).toBe(true);
+        expect(q.id).toMatch(/-q\d+$/);
+      }
+      // At least one card must sit at an index that does not match its number,
+      // or the ids could still be positional by accident.
+      const positional = pack.questions.every((q, i) => q.id === `${pack.id}-q${i + 1}`);
+      expect(positional).toBe(false);
     }
   });
 
@@ -60,5 +82,25 @@ describe('seed content', () => {
       expect(a.length).toBeGreaterThan(0);
     }
     expect(pickPartnerAnswer('silly', -7).length).toBeGreaterThan(0);
+  });
+
+  it('every pair sequence points at two real questions in its own pack', () => {
+    const byId = new Map(seedPacks.flatMap((p) => p.questions.map((q) => [q.id, q] as const)));
+    expect(pairSequences).toHaveLength(7);
+    for (const pair of pairSequences) {
+      const prediction = byId.get(pair.predictionQuestionId);
+      const reality = byId.get(pair.realityQuestionId);
+      expect(prediction, `${pair.id} prediction`).toBeDefined();
+      expect(reality, `${pair.id} reality`).toBeDefined();
+      expect(prediction!.packId).toBe(pair.packId);
+      expect(reality!.packId).toBe(pair.packId);
+      expect(prediction!.id).not.toBe(reality!.id);
+    }
+  });
+
+  it('every grenade id is a real question', () => {
+    const ids = new Set(seedPacks.flatMap((p) => p.questions.map((q) => q.id)));
+    expect(grenadeQuestionIds).toHaveLength(5);
+    for (const id of grenadeQuestionIds) expect(ids.has(id), id).toBe(true);
   });
 });
