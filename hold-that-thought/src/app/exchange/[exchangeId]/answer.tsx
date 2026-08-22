@@ -1,6 +1,6 @@
 import { Stack, router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { InkButton } from '@/components/InkButton';
 import { PaperField } from '@/components/PaperField';
@@ -15,9 +15,13 @@ export default function AnswerScreen() {
   const exchange = useAppStore((s) => s.exchanges.find((e) => e.id === exchangeId));
   const categories = useAppStore((s) => s.categories);
   const answer = useAppStore((s) => s.answer);
+  const pass = useAppStore((s) => s.pass);
+  const partnerName = useAppStore((s) => s.settings.partnerName);
   const myId = useAppStore((s) => s.myId);
   const [text, setText] = useState('');
   const [saving, setSaving] = useState(false);
+  // Passing is written once and cannot be taken back, so it asks first.
+  const [confirmingPass, setConfirmingPass] = useState(false);
 
   if (!exchange) {
     return (
@@ -37,6 +41,13 @@ export default function AnswerScreen() {
     router.replace({ pathname: '/exchange/[exchangeId]', params: { exchangeId: exchange.id } });
   }
 
+  async function submitPass() {
+    if (!exchange || saving) return;
+    setSaving(true);
+    await pass(exchange.id);
+    router.replace({ pathname: '/exchange/[exchangeId]', params: { exchangeId: exchange.id } });
+  }
+
   return (
     <PaperScreen edges={['left', 'right', 'bottom']} tone="sage">
       <Stack.Screen options={{ headerStyle: { backgroundColor: colors.sage } }} />
@@ -51,6 +62,18 @@ export default function AnswerScreen() {
 
           {alreadyAnswered ? (
             <Text style={[type.body, styles.done]}>Your answer is already sealed away.</Text>
+          ) : confirmingPass ? (
+            <View style={styles.passConfirm} testID="pass-confirm">
+              <Text style={[type.labelBig, styles.passTitle]}>Passing is a complete answer</Text>
+              <Text style={[type.body, styles.passCopy]}>
+                It seals like any other answer. {partnerName} sees that you passed when you open the
+                card together — and nothing before then.
+              </Text>
+              <InkButton label="Pass on this one" onPress={() => void submitPass()} testID="confirm-pass" />
+              <Pressable onPress={() => setConfirmingPass(false)} testID="cancel-pass">
+                <Text style={[type.button, styles.passBack]}>Keep writing</Text>
+              </Pressable>
+            </View>
           ) : (
             <>
               <View style={styles.tag}>
@@ -72,6 +95,9 @@ export default function AnswerScreen() {
                 disabled={!text.trim()}
                 testID="seal-answer"
               />
+              <Pressable onPress={() => setConfirmingPass(true)} testID="pass-link">
+                <Text style={[type.button, styles.passLink]}>I’d rather pass on this one</Text>
+              </Pressable>
             </>
           )}
         </ScrollView>
@@ -96,4 +122,9 @@ const styles = StyleSheet.create({
   tagText: { color: colors.card, fontSize: 11 },
   input: { minHeight: 130 },
   done: { color: colors.ink, textAlign: 'center', fontStyle: 'italic' },
+  passLink: { color: colors.ink, textAlign: 'center', textDecorationLine: 'underline', fontSize: 14, opacity: 0.75 },
+  passConfirm: { gap: spacing.lg },
+  passTitle: { color: colors.ink, textAlign: 'center' },
+  passCopy: { color: colors.ink, textAlign: 'center', opacity: 0.8 },
+  passBack: { color: colors.ink, textAlign: 'center', textDecorationLine: 'underline', fontSize: 14 },
 });

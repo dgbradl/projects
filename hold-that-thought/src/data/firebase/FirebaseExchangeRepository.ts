@@ -82,10 +82,13 @@ export class FirebaseExchangeRepository implements ExchangeRepository {
     // and answers after the reveal are rejected identically on both paths.
     const next = withAnswer(current, answer);
 
+    // `passed` lives on the answer document, not the exchange, so it is sealed
+    // by the same rule the text is: a pass is not visible until the reveal.
     await setDoc(answerDoc(this.db, this.coupleId, exchangeId, answer.authorId), {
       authorId: answer.authorId,
       text: answer.text,
       answeredAt: answer.answeredAt,
+      passed: answer.passed === true,
     });
     await updateDoc(exchangeDoc(this.db, this.coupleId, exchangeId), {
       answeredBy: Object.keys(next.answers),
@@ -153,6 +156,7 @@ export class FirebaseExchangeRepository implements ExchangeRepository {
         authorId,
         text: data.text as string,
         answeredAt: data.answeredAt as number,
+        passed: data.passed === true,
       };
       this.answerCache.set(key, answer);
       return answer;

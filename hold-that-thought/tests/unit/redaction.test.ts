@@ -69,4 +69,18 @@ describe('answer redaction', () => {
     expect(exchange.answers[THEM].text).toBe('');
     expect(exchange.answers[THEM].redacted).toBe(true);
   });
+
+  // Passing is sealed for the same reason the text is: learning that your
+  // partner declined while you are still writing would change what you write.
+  it('does not reveal that the partner passed before the reveal', () => {
+    const placeholder = redactedAnswer(THEM);
+    expect(placeholder.passed).toBeUndefined();
+
+    const mine = { authorId: ME, text: 'mine', answeredAt: 1 };
+    const exchange = exchangeWith({ [ME]: mine, [THEM]: placeholder });
+    // All the partner's card says is that they answered — which a pass is.
+    expect(exchange.answers[THEM].passed).toBeUndefined();
+    expect(exchange.answers[THEM].redacted).toBe(true);
+    expect(statusOf(exchange, 10)).toBe('revealable');
+  });
 });

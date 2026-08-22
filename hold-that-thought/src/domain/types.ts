@@ -61,6 +61,12 @@ export interface Answer {
   // `text` is '' in that case. The domain only ever counts answers, so every
   // status calculation still works; no screen renders text before 'revealed'.
   redacted?: boolean;
+  // A declined answer. Passing is a complete answer, not an absence: it counts
+  // toward the reveal like any other, so the exchange still moves and nobody is
+  // left waiting on a question they do not want to answer. `text` is ''.
+  // It rides on the answer document, so like the text it stays sealed until the
+  // reveal — your partner never learns you passed while they are still writing.
+  passed?: boolean;
 }
 
 export interface Exchange {

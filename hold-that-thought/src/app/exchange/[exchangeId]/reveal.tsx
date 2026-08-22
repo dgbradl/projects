@@ -1,6 +1,6 @@
 import * as Haptics from 'expo-haptics';
 import { Redirect, Stack, router, useLocalSearchParams } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { CardFlip } from '@/components/CardFlip';
@@ -10,6 +10,7 @@ import { PaperScreen } from '@/components/PaperScreen';
 import { CardBack, PlayingCard } from '@/components/PlayingCard';
 import { RevealHoldButton } from '@/components/RevealHoldButton';
 import { statusOf } from '@/domain/exchangeMachine';
+import type { Answer } from '@/domain/types';
 import { getRepos, useAppStore } from '@/store/useAppStore';
 import { colors, spacing, type } from '@/theme/tokens';
 
@@ -26,6 +27,7 @@ export default function RevealScreen() {
   const partnerName = useAppStore((s) => s.settings.partnerName);
   const now = useAppStore((s) => s.now);
   const reveal = useAppStore((s) => s.reveal);
+  const packs = useAppStore((s) => s.packs);
   const myId = useAppStore((s) => s.myId);
   const partnerId = useAppStore((s) => s.partnerId);
 
@@ -34,6 +36,18 @@ export default function RevealScreen() {
   const [wasRevealedAtMount] = useState(() => (exchange ? exchange.revealedAt !== null : false));
   const [opened, setOpened] = useState(false);
   const [partnerPresent, setPartnerPresent] = useState(false);
+  const [offerDismissed, setOfferDismissed] = useState(false);
+
+  // A Deep card earns a gentler exit than "Next Question". Intensity is not
+  // snapshotted on the exchange, so it is looked up by question id — which is
+  // stable content, not a position. Custom questions have no intensity, and a
+  // retired question resolves to nothing; both fall back to the plain footer.
+  const isDeep = useMemo(() => {
+    const questionId = exchange?.question.questionId;
+    if (!questionId) return false;
+    const question = packs.flatMap((p) => p.questions).find((q) => q.id === questionId);
+    return question?.intensity === 3;
+  }, [packs, exchange?.question.questionId]);
 
   const status = exchange ? statusOf(exchange, now) : null;
   const simultaneous = exchange?.revealPolicy.mode === 'simultaneous';
@@ -135,25 +149,67 @@ export default function RevealScreen() {
                   <Text style={[type.title, styles.questionSmall]}>{exchange.question.text}</Text>
                   <View style={styles.answerBlock}>
                     <Text style={[type.label, styles.who]}>Your answer</Text>
-                    <Text style={[type.hand, styles.answer]}>{mine?.text ?? '—'}</Text>
+                    <AnswerBody answer={mine} />
                   </View>
                   <View style={styles.divider} />
                   <View style={styles.answerBlock}>
                     <Text style={[type.label, styles.who]}>{partnerName}’s answer</Text>
-                    <Text style={[type.hand, styles.answer, styles.theirSlant]}>{theirs?.text ?? '—'}</Text>
+                    <AnswerBody answer={theirs} slant />
                   </View>
                 </PlayingCard>
               }
             />
 
-            <InkButton label="Back Home" onPress={() => router.dismissTo('/')} />
-            <Pressable onPress={() => router.dismissTo('/browse')} testID="next-question-link">
-              <Text style={[type.button, styles.nextLink]}>Next Question</Text>
-            </Pressable>
+            {isDeep && !offerDismissed ? (
+              <View style={styles.afterDeep} testID="after-deep">
+                <Text style={[type.script, styles.heading]}>No rush</Text>
+                <InkButton
+                  label="Stay here"
+                  variant="outline"
+                  color={colors.charcoal}
+                  onPress={() => setOfferDismissed(true)}
+                  testID="stay-here"
+                />
+                <InkButton
+                  label="Take a breath"
+                  variant="outline"
+                  color={colors.charcoal}
+                  onPress={() => router.dismissTo('/')}
+                  testID="take-a-breath"
+                />
+                {/* Banana Peel is the deck that earns ease and laughter, and it
+                    opens on its lightest card. */}
+                <InkButton
+                  label="Choose something lighter"
+                  onPress={() =>
+                    router.dismissTo({ pathname: '/browse/[categoryId]', params: { categoryId: 'silly' } })
+                  }
+                  testID="something-lighter"
+                />
+              </View>
+            ) : (
+              <>
+                <InkButton label="Back Home" onPress={() => router.dismissTo('/')} />
+                <Pressable onPress={() => router.dismissTo('/browse')} testID="next-question-link">
+                  <Text style={[type.button, styles.nextLink]}>Next Question</Text>
+                </Pressable>
+              </>
+            )}
           </View>
         ) : null}
       </ScrollView>
     </PaperScreen>
+  );
+}
+
+// A pass is an answer, so it gets the same slot — just said plainly rather than
+// rendered as empty handwriting.
+function AnswerBody({ answer, slant }: { answer: Answer | undefined; slant?: boolean }) {
+  if (answer?.passed) {
+    return <Text style={[type.body, styles.passed]}>Passed on this one.</Text>;
+  }
+  return (
+    <Text style={[type.hand, styles.answer, slant && styles.theirSlant]}>{answer?.text || '—'}</Text>
   );
 }
 
@@ -174,4 +230,6 @@ const styles = StyleSheet.create({
   theirSlant: { transform: [{ rotate: '0.4deg' }] },
   divider: { height: 1, backgroundColor: colors.paperDeep, marginVertical: spacing.sm, marginHorizontal: spacing.xl },
   nextLink: { color: colors.ink, textAlign: 'center', textDecorationLine: 'underline', fontSize: 15 },
+  passed: { color: colors.inkSoft, textAlign: 'center', fontStyle: 'italic' },
+  afterDeep: { gap: spacing.md, marginTop: spacing.sm },
 });

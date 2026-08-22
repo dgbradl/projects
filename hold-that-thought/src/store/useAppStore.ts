@@ -83,6 +83,7 @@ interface AppState {
   clearAuthError(): void;
   ask(input: AskInput): Promise<Exchange>;
   answer(exchangeId: string, text: string): Promise<void>;
+  pass(exchangeId: string): Promise<void>;
   reveal(exchangeId: string): Promise<void>;
   resetAll(): Promise<void>;
   setPartnerName(name: string): Promise<void>;
@@ -281,6 +282,17 @@ export const useAppStore = create<AppState>((set, get) => ({
       authorId: get().myId,
       text,
       answeredAt: Date.now(),
+    });
+  },
+
+  // Declining is submitted exactly like an answer, because it is one: same
+  // guards, same count, same effect on the reveal.
+  async pass(exchangeId) {
+    await repos.exchanges.submitAnswer(exchangeId, {
+      authorId: get().myId,
+      text: '',
+      answeredAt: Date.now(),
+      passed: true,
     });
   },
 

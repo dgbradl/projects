@@ -130,3 +130,35 @@ describe('msUntilReveal', () => {
     expect(msUntilReveal(makeExchange(), T0)).toBeNull();
   });
 });
+
+// "A pass is always a complete answer." The domain never reads answer text, so
+// this needs no special case — but it is the property the UI relies on, so it
+// is worth pinning down.
+describe('passing', () => {
+  const pass = (e: Exchange, who: string) =>
+    withAnswer(e, { authorId: who, text: '', answeredAt: T0 + 1000, passed: true });
+
+  it('counts toward the reveal like any other answer', () => {
+    const e = pass(answered(makeExchange(), ME), PARTNER);
+    expect(statusOf(e, T0 + 2000)).toBe('revealable');
+  });
+
+  it('closes out the answering step for its author', () => {
+    const e = pass(makeExchange(), ME);
+    expect(statusOf(e, T0 + 2000)).toBe('one_answered');
+    expect(canAnswer(e, ME)).toBe(false);
+    expect(canAnswer(e, PARTNER)).toBe(true);
+  });
+
+  it('still respects a sealed reveal policy', () => {
+    const scheduled = makeExchange({ mode: 'scheduled', revealAt: T0 + 60_000 });
+    const e = pass(answered(scheduled, ME), PARTNER);
+    expect(statusOf(e, T0 + 2000)).toBe('locked');
+    expect(statusOf(e, T0 + 90_000)).toBe('revealable');
+  });
+
+  it('cannot be taken back once written', () => {
+    const e = pass(makeExchange(), ME);
+    expect(() => withAnswer(e, { authorId: ME, text: 'actually…', answeredAt: T0 + 5000 })).toThrow();
+  });
+});

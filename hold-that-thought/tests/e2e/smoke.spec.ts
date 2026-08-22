@@ -156,6 +156,38 @@ test('full loop: ask → answer → partner answers → instant reveal → timel
   await page.screenshot({ path: `${SHOTS}/08-timeline.png`, fullPage: true });
 });
 
+test('a Deep card can be passed on, and offers a gentler exit after the reveal', async ({ page }) => {
+  // Addressed by question id so the card is deterministically a Deep one —
+  // "When did you last feel unseen by me?" from By Candlelight.
+  await ready(page, '/ask?questionId=starter-intimate-q30');
+  await expect(page.getByTestId('ask-screen')).toBeVisible();
+  await page.getByTestId('seal-send').click();
+
+  // decline, via the confirm step
+  await expect(page.getByTestId('answer-screen')).toBeVisible();
+  await page.getByTestId('pass-link').click();
+  await expect(page.getByTestId('pass-confirm')).toBeVisible();
+  await page.screenshot({ path: `${SHOTS}/11-pass-confirm.png`, fullPage: true });
+  await page.getByTestId('confirm-pass').click();
+
+  // the pass counted: the exchange reaches its reveal like any other
+  await expect(page.getByTestId('open-cards')).toBeVisible({ timeout: 30_000 });
+  await page.getByTestId('open-cards').click();
+  await expect(page.getByTestId('revealed-cards')).toBeVisible();
+  await expect(page.getByText('Passed on this one.')).toBeVisible();
+
+  // a Deep card offers three next actions instead of "Next Question"
+  await expect(page.getByTestId('after-deep')).toBeVisible();
+  await expect(page.getByTestId('next-question-link')).toHaveCount(0);
+  await page.waitForTimeout(1800); // let the flip ceremony finish
+  await page.screenshot({ path: `${SHOTS}/12-after-deep.png`, fullPage: true });
+
+  // "Stay here" closes the offer and hands back ordinary navigation
+  await page.getByTestId('stay-here').click();
+  await expect(page.getByTestId('after-deep')).toHaveCount(0);
+  await expect(page.getByTestId('next-question-link')).toBeVisible();
+});
+
 test('custom question with scheduled reveal shows sealed countdown', async ({ page }) => {
   await ready(page, '/');
   await page.getByTestId('ask-own-button').click();
