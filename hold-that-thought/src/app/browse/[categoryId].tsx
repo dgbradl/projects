@@ -1,0 +1,107 @@
+import { Stack, router, useLocalSearchParams } from 'expo-router';
+import { useMemo, useState } from 'react';
+import { StyleSheet, Text, View } from 'react-native';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import Animated, { runOnJS, useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
+
+import { InkButton } from '@/components/InkButton';
+import { PaperScreen } from '@/components/PaperScreen';
+import { PlayingCard, QuestionText } from '@/components/PlayingCard';
+import type { CategoryId } from '@/domain/types';
+import { useAppStore } from '@/store/useAppStore';
+import { colors, spacing, type } from '@/theme/tokens';
+
+export default function CategoryDeckScreen() {
+  const { categoryId } = useLocalSearchParams<{ categoryId: CategoryId }>();
+  const packs = useAppStore((s) => s.packs);
+  const categories = useAppStore((s) => s.categories);
+  const category = categories.find((c) => c.id === categoryId);
+  const questions = useMemo(
+    () => packs.filter((p) => p.categoryId === categoryId).flatMap((p) => p.questions),
+    [packs, categoryId]
+  );
+  const [index, setIndex] = useState(0);
+  const question = questions[index];
+
+  const tx = useSharedValue(0);
+
+  function cycle(dir: 1 | -1) {
+    setIndex((i) => (i + dir + questions.length) % questions.length);
+  }
+
+  const swipe = Gesture.Pan()
+    .onChange((e) => {
+      tx.value += e.changeX;
+    })
+    .onEnd(() => {
+      if (Math.abs(tx.value) > 70) {
+        const dir = tx.value < 0 ? 1 : -1;
+        tx.value = withTiming(tx.value < 0 ? -400 : 400, { duration: 120 }, () => {
+          tx.value = 0;
+        });
+        runOnJS(cycle)(dir as 1 | -1);
+      } else {
+        tx.value = withSpring(0);
+      }
+    });
+
+  const cardStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: tx.value }, { rotateZ: `${tx.value * 0.03}deg` }],
+  }));
+
+  if (!category || questions.length === 0) {
+    return (
+      <PaperScreen edges={['left', 'right']} style={styles.center}>
+        <Text style={type.body}>This deck is empty.</Text>
+      </PaperScreen>
+    );
+  }
+
+  return (
+    <PaperScreen edges={['left', 'right']}>
+      <Stack.Screen options={{ title: category.label.toUpperCase() }} />
+      <View style={styles.container} testID="deck-screen">
+        <Text style={[type.small, styles.hint]}>
+          Swipe the card to browse — {index + 1} of {questions.length}
+        </Text>
+
+        <GestureDetector gesture={swipe}>
+          <Animated.View style={cardStyle}>
+            <PlayingCard category={category} style={styles.card} testID="deck-card">
+              <QuestionText>{question.text}</QuestionText>
+            </PlayingCard>
+          </Animated.View>
+        </GestureDetector>
+
+        <View style={styles.controls}>
+          <View style={styles.row}>
+            <InkButton label="‹ Prev" variant="outline" onPress={() => cycle(-1)} style={styles.half} />
+            <InkButton label="Next ›" variant="outline" onPress={() => cycle(1)} style={styles.half} testID="next-question" />
+          </View>
+          <InkButton
+            label="Draw random"
+            variant="outline"
+            color={colors.plum}
+            onPress={() => setIndex(Math.floor(Math.random() * questions.length))}
+            testID="draw-random"
+          />
+          <InkButton
+            label="Ask this one"
+            onPress={() => router.push({ pathname: '/ask', params: { questionId: question.id } })}
+            testID="ask-this"
+          />
+        </View>
+      </View>
+    </PaperScreen>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: { flex: 1, padding: spacing.xl, gap: spacing.xl, justifyContent: 'center' },
+  center: { alignItems: 'center', justifyContent: 'center' },
+  hint: { color: colors.inkFaded, textAlign: 'center', fontStyle: 'italic' },
+  card: { minHeight: 240 },
+  controls: { gap: spacing.md },
+  row: { flexDirection: 'row', gap: spacing.md },
+  half: { flex: 1 },
+});
