@@ -9,9 +9,9 @@ describe('seed content', () => {
     expect(seedPacks).toHaveLength(7);
   });
 
-  it('every pack has 12 well-formed free questions in its own category', () => {
+  it('every pack has 30 well-formed free questions in its own category', () => {
     for (const pack of seedPacks) {
-      expect(pack.questions).toHaveLength(12);
+      expect(pack.questions).toHaveLength(30);
       expect(pack.price).toBeNull();
       for (const q of pack.questions) {
         expect(q.packId).toBe(pack.id);
@@ -20,6 +20,18 @@ describe('seed content', () => {
         expect([1, 2, 3]).toContain(q.intensity);
       }
     }
+  });
+
+  it('every pack spans all three intensities', () => {
+    for (const pack of seedPacks) {
+      const levels = new Set(pack.questions.map((q) => q.intensity));
+      expect([...levels].sort()).toEqual([1, 2, 3]);
+    }
+  });
+
+  it('question text is globally unique', () => {
+    const texts = seedPacks.flatMap((p) => p.questions.map((q) => q.text));
+    expect(new Set(texts).size).toBe(texts.length);
   });
 
   it('question ids are globally unique', () => {
