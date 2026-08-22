@@ -7,7 +7,6 @@ import { PaperField } from '@/components/PaperField';
 import { PaperScreen } from '@/components/PaperScreen';
 import { PlayingCard, QuestionText } from '@/components/PlayingCard';
 import { hasAnswered } from '@/domain/exchangeMachine';
-import { ME } from '@/domain/types';
 import { useAppStore } from '@/store/useAppStore';
 import { colors, spacing, type } from '@/theme/tokens';
 
@@ -16,6 +15,7 @@ export default function AnswerScreen() {
   const exchange = useAppStore((s) => s.exchanges.find((e) => e.id === exchangeId));
   const categories = useAppStore((s) => s.categories);
   const answer = useAppStore((s) => s.answer);
+  const myId = useAppStore((s) => s.myId);
   const [text, setText] = useState('');
   const [saving, setSaving] = useState(false);
 
@@ -28,7 +28,7 @@ export default function AnswerScreen() {
   }
 
   const category = categories.find((c) => c.id === exchange.question.categoryId);
-  const alreadyAnswered = hasAnswered(exchange, ME);
+  const alreadyAnswered = hasAnswered(exchange, myId);
 
   async function submit() {
     if (!exchange || !text.trim() || saving) return;

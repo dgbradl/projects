@@ -10,7 +10,6 @@ import { PaperScreen } from '@/components/PaperScreen';
 import { CardBack, PlayingCard } from '@/components/PlayingCard';
 import { RevealHoldButton } from '@/components/RevealHoldButton';
 import { statusOf } from '@/domain/exchangeMachine';
-import { ME, PARTNER } from '@/domain/types';
 import { getRepos, useAppStore } from '@/store/useAppStore';
 import { colors, spacing, type } from '@/theme/tokens';
 
@@ -27,6 +26,8 @@ export default function RevealScreen() {
   const partnerName = useAppStore((s) => s.settings.partnerName);
   const now = useAppStore((s) => s.now);
   const reveal = useAppStore((s) => s.reveal);
+  const myId = useAppStore((s) => s.myId);
+  const partnerId = useAppStore((s) => s.partnerId);
 
   // captured once on mount: skip the flip ceremony when returning to an
   // already-revealed exchange
@@ -65,8 +66,8 @@ export default function RevealScreen() {
   }
 
   const category = categories.find((c) => c.id === exchange.question.categoryId);
-  const mine = exchange.answers[ME];
-  const theirs = exchange.answers[PARTNER];
+  const mine = exchange.answers[myId];
+  const theirs = exchange.answers[partnerId ?? ''];
   const showFlipped = opened || wasRevealedAtMount;
   const animate = opened && !wasRevealedAtMount;
 

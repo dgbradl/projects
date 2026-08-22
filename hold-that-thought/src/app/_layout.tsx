@@ -26,7 +26,8 @@ export default function RootLayout() {
   // ("Alex answered while you were away").
   useEffect(() => {
     const sub = AppState.addEventListener('change', (state) => {
-      if (state === 'active') void getRepos().partner.materialize();
+      // No-op with a real partner: Firestore pushes their answer as it lands.
+      if (state === 'active') void getRepos().partner.materialize?.();
     });
     return () => sub.remove();
   }, []);

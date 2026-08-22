@@ -56,16 +56,17 @@ export default function HomeScreen() {
   const exchanges = useAppStore((s) => s.exchanges);
   const partnerName = useAppStore((s) => s.settings.partnerName);
   const user = useAppStore((s) => s.user);
+  const myId = useAppStore((s) => s.myId);
   const now = useAppStore((s) => s.now);
 
   const counts = useMemo(() => {
-    const kinds = exchanges.map((e) => timelineKindOf(e, now));
+    const kinds = exchanges.map((e) => timelineKindOf(e, now, myId));
     return {
       yourTurn: kinds.filter((k) => k === 'awaiting_you' || k === 'ready').length,
       inProgress: kinds.filter((k) => k === 'awaiting_partner' || k === 'locked').length,
       revealed: kinds.filter((k) => k === 'revealed').length,
     };
-  }, [exchanges, now]);
+  }, [exchanges, now, myId]);
 
   // No session: the root layout is already redirecting to /welcome. Render
   // nothing rather than a Redirect so the two guards can't race.

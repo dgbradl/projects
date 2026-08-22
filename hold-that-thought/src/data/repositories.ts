@@ -32,6 +32,15 @@ export interface PartnerService {
   requestPresence(exchangeId: string): void;
   releasePresence(exchangeId: string): void;
   subscribePresence(exchangeId: string, cb: (present: boolean) => void): () => void;
+
+  // Simulation-only affordances. A real partner answers on their own device and
+  // Firestore pushes the result, so there is nothing to commit on foreground and
+  // no "they are typing" signal to report. Callers must treat these as optional.
+
+  /** Commit any simulated answers that fell due while the app was backgrounded. */
+  materialize?(): Promise<void>;
+  /** How far along the simulated partner is, for the waiting screen. */
+  partnerStage?(exchangeId: string): Promise<'unseen' | 'thinking' | 'done'>;
 }
 
 // Accounts. Today: Google OAuth straight from the client, session cached in

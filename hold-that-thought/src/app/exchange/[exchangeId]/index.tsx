@@ -7,7 +7,6 @@ import { Lock, Sparkle } from '@/components/Icons';
 import { InkButton } from '@/components/InkButton';
 import { PaperScreen } from '@/components/PaperScreen';
 import { hasAnswered, statusOf } from '@/domain/exchangeMachine';
-import { ME } from '@/domain/types';
 import { getRepos, useAppStore } from '@/store/useAppStore';
 import { colors, radii, spacing, type } from '@/theme/tokens';
 
@@ -16,17 +15,22 @@ export default function ExchangeHubScreen() {
   const exchange = useAppStore((s) => s.exchanges.find((e) => e.id === exchangeId));
   const partnerName = useAppStore((s) => s.settings.partnerName);
   const now = useAppStore((s) => s.now);
-  const [stage, setStage] = useState<'unseen' | 'thinking' | 'done'>('done');
+  const myId = useAppStore((s) => s.myId);
+  const partnerId = useAppStore((s) => s.partnerId);
+  const [polledStage, setPolledStage] = useState<'unseen' | 'thinking' | 'done'>('done');
 
   const status = exchange ? statusOf(exchange, now) : null;
 
-  // staged "Alex is thinking…" copy while waiting on the mock partner
+  // Staged "Alex is thinking…" copy while waiting on the SIMULATED partner,
+  // which is the only one that can report progress.
   useEffect(() => {
     if (!exchange || status !== 'one_answered') return;
+    const stageOf = getRepos().partner.partnerStage;
+    if (!stageOf) return;
     let alive = true;
     const poll = async () => {
-      const s = await getRepos().partner.partnerStage(exchange.id);
-      if (alive) setStage(s);
+      const s = await stageOf.call(getRepos().partner, exchange.id);
+      if (alive) setPolledStage(s);
     };
     void poll();
     const t = setInterval(() => void poll(), 3000);
@@ -44,7 +48,15 @@ export default function ExchangeHubScreen() {
     );
   }
 
-  if (status !== 'revealed' && !hasAnswered(exchange, ME)) {
+  // A real partner gives no "typing" signal, so fall back to what the synced
+  // data does tell us: whether their answer has landed.
+  const stage = getRepos().partner.partnerStage
+    ? polledStage
+    : hasAnswered(exchange, partnerId ?? '')
+      ? 'done'
+      : 'unseen';
+
+  if (status !== 'revealed' && !hasAnswered(exchange, myId)) {
     return <Redirect href={{ pathname: '/exchange/[exchangeId]/answer', params: { exchangeId: exchange.id } }} />;
   }
 

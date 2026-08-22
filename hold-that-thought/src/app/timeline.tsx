@@ -15,14 +15,16 @@ export default function TimelineScreen() {
   const exchanges = useAppStore((s) => s.exchanges);
   const categories = useAppStore((s) => s.categories);
   const partnerName = useAppStore((s) => s.settings.partnerName);
+  const myId = useAppStore((s) => s.myId);
+  const partnerId = useAppStore((s) => s.partnerId);
   const now = useAppStore((s) => s.now);
 
   const entries = useMemo(
     () =>
       exchanges
-        .map((e) => ({ exchange: e, kind: timelineKindOf(e, now) }))
+        .map((e) => ({ exchange: e, kind: timelineKindOf(e, now, myId) }))
         .sort((a, b) => b.exchange.createdAt - a.exchange.createdAt),
-    [exchanges, now]
+    [exchanges, now, myId]
   );
 
   return (
@@ -49,6 +51,8 @@ export default function TimelineScreen() {
               kind={kind}
               category={categories.find((c) => c.id === exchange.question.categoryId)}
               partnerName={partnerName}
+              myId={myId}
+              partnerId={partnerId}
               onPress={() =>
                 router.push({ pathname: '/exchange/[exchangeId]', params: { exchangeId: exchange.id } })
               }

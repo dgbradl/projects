@@ -1,7 +1,6 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import type { Category, Exchange, TimelineKind } from '@/domain/types';
-import { ME, PARTNER } from '@/domain/types';
 import { colors, radii, spacing, type } from '@/theme/tokens';
 
 import { CategoryChip } from './CategoryChip';
@@ -12,6 +11,9 @@ interface Props {
   kind: TimelineKind;
   category: Category | undefined;
   partnerName: string;
+  /** Whose answer is whose. Locally 'me'/'partner'; once paired, real account ids. */
+  myId: string;
+  partnerId: string | null;
   onPress: () => void;
 }
 
@@ -27,10 +29,10 @@ const kindCopy: Record<TimelineKind, string> = {
   revealed: '',
 };
 
-export function TimelineCard({ exchange, kind, category, partnerName, onPress }: Props) {
+export function TimelineCard({ exchange, kind, category, partnerName, myId, partnerId, onPress }: Props) {
   const revealed = kind === 'revealed';
-  const mine = exchange.answers[ME];
-  const theirs = exchange.answers[PARTNER];
+  const mine = exchange.answers[myId];
+  const theirs = exchange.answers[partnerId ?? ''];
 
   return (
     <Pressable onPress={onPress} testID={`timeline-${exchange.id}`}>
