@@ -15,6 +15,8 @@ export default function RootLayout() {
   const hydrated = useAppStore((s) => s.hydrated);
   const init = useAppStore((s) => s.init);
   const user = useAppStore((s) => s.user);
+  const couple = useAppStore((s) => s.couple);
+  const mode = useAppStore((s) => s.mode);
   const segments = useSegments();
   const router = useRouter();
 
@@ -34,14 +36,25 @@ export default function RootLayout() {
 
   const ready = fontsLoaded && hydrated;
 
-  // Auth gate for every route, not just "/" — deep links to /timeline or
-  // /settings have to land on the welcome screen too when signed out.
+  // Gates for every route, not just "/" — deep links to /timeline or /settings
+  // have to land on the right gate too. Two of them, in order: sign in, then
+  // pair. Pairing only applies when there is a real partner to pair WITH; on the
+  // local stack the simulated partner is always there.
   const onWelcome = segments[0] === 'welcome';
+  const onPair = segments[0] === 'pair';
+  const needsPairing = mode === 'firebase' && !!user && !couple;
   useEffect(() => {
     if (!ready) return;
-    if (!user && !onWelcome) router.replace('/welcome');
-    else if (user && onWelcome) router.replace('/');
-  }, [ready, user, onWelcome, router]);
+    if (!user) {
+      if (!onWelcome) router.replace('/welcome');
+      return;
+    }
+    if (needsPairing) {
+      if (!onPair) router.replace('/pair');
+      return;
+    }
+    if (onWelcome || onPair) router.replace('/');
+  }, [ready, user, needsPairing, onWelcome, onPair, router]);
 
   useEffect(() => {
     if (ready) void SplashScreen.hideAsync();

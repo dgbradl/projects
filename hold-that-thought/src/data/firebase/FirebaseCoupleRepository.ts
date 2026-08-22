@@ -1,6 +1,5 @@
 import {
   type Firestore,
-  arrayUnion,
   deleteDoc,
   getDoc,
   onSnapshot,
@@ -129,7 +128,11 @@ export class FirebaseCoupleRepository implements CoupleRepository {
         throw new InviteInvalidError('You are already paired. Sign out to start over.');
       }
 
-      tx.update(coupleRef, { memberIds: arrayUnion(userId) });
+      // `redeemedCode` is not decoration: the security rule reads it back to
+      // confirm this join was authorised by a real, unexpired invite. Without it
+      // the rule has no way to tell a legitimate partner from anyone who knows a
+      // couple id, so the write would have to be refused.
+      tx.update(coupleRef, { memberIds: [...memberIds, userId], redeemedCode: code });
       tx.set(userDoc(this.db, userId), { coupleId: coupleRef.id }, { merge: true });
       return {
         id: coupleRef.id,

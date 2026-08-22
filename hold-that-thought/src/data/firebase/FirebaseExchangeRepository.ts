@@ -10,6 +10,26 @@ import { answerDoc, exchangeDoc, exchangesCol } from './paths';
 /** The exchange document: everything except what anyone actually wrote. */
 type ExchangeDoc = Omit<Exchange, 'answers' | 'status'> & { answeredBy: string[] };
 
+/** A stand-in for an answer we know exists but are not allowed to read yet. */
+export function redactedAnswer(authorId: string): Answer {
+  return { authorId, text: '', answeredAt: 0, redacted: true };
+}
+
+/**
+ * Who we may read the text of, given who we are and whether the reveal has
+ * fired. Pure, and deliberately separate from Firestore: this is the rule the
+ * client mirrors, and the security rules enforce. If the two ever disagree the
+ * server wins — the worst case is a redacted placeholder, never a leak.
+ */
+export function isAnswerReadable(authorId: string, myId: string, revealed: boolean): boolean {
+  return authorId === myId || revealed;
+}
+
+/** True when the exchange document says the reveal has happened. */
+export function isRevealed(revealedAt: number | null | undefined): boolean {
+  return revealedAt !== null && revealedAt !== undefined;
+}
+
 export class FirebaseExchangeRepository implements ExchangeRepository {
   // Answer text, once we have been allowed to read it. Answers are written once
   // and never edited, so caching by (exchange, reveal state) means a snapshot
@@ -102,14 +122,13 @@ export class FirebaseExchangeRepository implements ExchangeRepository {
    * the text stays where it belongs — on the server, behind a rule.
    */
   private async hydrate(data: ExchangeDoc): Promise<Exchange> {
-    const revealed = data.revealedAt !== null && data.revealedAt !== undefined;
+    const revealed = isRevealed(data.revealedAt);
     const answeredBy = data.answeredBy ?? [];
 
     const entries = await Promise.all(
       answeredBy.map(async (authorId) => {
-        const readable = authorId === this.myId || revealed;
-        if (!readable) {
-          return [authorId, { authorId, text: '', answeredAt: 0, redacted: true }] as const;
+        if (!isAnswerReadable(authorId, this.myId, revealed)) {
+          return [authorId, redactedAnswer(authorId)] as const;
         }
         const answer = await this.readAnswer(data.id, authorId, revealed);
         return [authorId, answer] as const;
@@ -129,7 +148,7 @@ export class FirebaseExchangeRepository implements ExchangeRepository {
     try {
       const snap = await getDoc(answerDoc(this.db, this.coupleId, exchangeId, authorId));
       const data = snap.data();
-      if (!data) return { authorId, text: '', answeredAt: 0, redacted: true };
+      if (!data) return redactedAnswer(authorId);
       const answer: Answer = {
         authorId,
         text: data.text as string,
@@ -140,7 +159,7 @@ export class FirebaseExchangeRepository implements ExchangeRepository {
     } catch {
       // Rules said no. That is the system working: treat it as still sealed
       // rather than as an error the user has to see.
-      return { authorId, text: '', answeredAt: 0, redacted: true };
+      return redactedAnswer(authorId);
     }
   }
 }

@@ -1,0 +1,132 @@
+rules_version = '2';
+
+// Hold That Thought — access rules.
+//
+// These are the app's real privacy boundary, not a formality. The product
+// promise is that neither person sees the other's answer before the reveal, and
+// that promise is only true if the server refuses to hand the text over. Client
+// code being well-behaved is not a guarantee; this file is.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function uid() { return request.auth.uid; }
+
+    function couple(coupleId) {
+      return get(/databases/$(database)/documents/couples/$(coupleId)).data;
+    }
+    function isMember(coupleId) {
+      return signedIn() && uid() in couple(coupleId).memberIds;
+    }
+
+    // Your own account document. Nobody else reads it — the partner's display
+    // name comes from your own settings, so there is nothing here to share.
+    match /users/{userId} {
+      allow read, write: if signedIn() && uid() == userId;
+    }
+
+    // An invite is a short-lived, single-use pointer at a couple. Readable by
+    // any signed-in user because the redeemer has to check it before joining;
+    // the code space (23^8) plus a 24h expiry plus single use is what makes
+    // guessing impractical, rather than the read rule.
+    match /inviteCodes/{code} {
+      allow read: if signedIn();
+      allow create: if signedIn()
+                    && request.resource.data.createdBy == uid()
+                    && request.resource.data.expiresAt is number;
+      allow update: if false;
+      allow delete: if signedIn();
+    }
+
+    match /couples/{coupleId} {
+      allow read: if isMember(coupleId);
+
+      // You may only create a couple you are the sole member of.
+      allow create: if signedIn() && request.resource.data.memberIds == [uid()];
+
+      // Two legal updates, and no others:
+      //  1. an existing member editing without changing who is in the couple;
+      //  2. a second person joining, but only by presenting an invite code that
+      //     really does point at this couple and has not expired.
+      allow update: if signedIn() && (
+        (uid() in resource.data.memberIds
+          && request.resource.data.memberIds == resource.data.memberIds)
+        ||
+        (!(uid() in resource.data.memberIds)
+          && resource.data.memberIds.size() == 1
+          && request.resource.data.memberIds.size() == 2
+          && uid() in request.resource.data.memberIds
+          && request.resource.data.memberIds.hasAll(resource.data.memberIds)
+          && validInvite(coupleId, request.resource.data.redeemedCode))
+      );
+
+      allow delete: if false;
+    }
+
+    function validInvite(coupleId, code) {
+      return exists(/databases/$(database)/documents/inviteCodes/$(code))
+        && get(/databases/$(database)/documents/inviteCodes/$(code)).data.coupleId == coupleId
+        && request.time.toMillis()
+             < get(/databases/$(database)/documents/inviteCodes/$(code)).data.expiresAt;
+    }
+
+    match /couples/{coupleId}/exchanges/{exchangeId} {
+      allow read: if isMember(coupleId);
+      allow create: if isMember(coupleId);
+      allow delete: if false;
+
+      // Recording that someone answered is always fine. Declaring the exchange
+      // revealed is not: it unlocks the other person's text, so it is allowed
+      // only once BOTH have actually answered. That stops the obvious attack —
+      // reveal early, read their answer, then write your own.
+      allow update: if isMember(coupleId) && (
+        request.resource.data.revealedAt == resource.data.revealedAt
+        || (resource.data.answeredBy.size() == 2
+            && request.resource.data.revealedAt is number)
+      );
+
+      // The heart of it. Your own answer is always yours to read. Theirs opens
+      // only when the reveal has genuinely fired.
+      match /answers/{authorId} {
+        function exchange() {
+          return get(
+            /databases/$(database)/documents/couples/$(coupleId)/exchanges/$(exchangeId)
+          ).data;
+        }
+        function revealed() {
+          let e = exchange();
+          return e.revealedAt != null
+            || (e.answeredBy.size() == 2 && (
+                  e.revealPolicy.mode == 'instant'
+                  || (e.revealPolicy.mode == 'scheduled'
+                      && request.time.toMillis() >= e.revealPolicy.revealAt)
+               ));
+        }
+
+        allow read: if isMember(coupleId) && (authorId == uid() || revealed());
+        allow create: if isMember(coupleId) && authorId == uid();
+        // Answers are written once. No edits, no deletes, no rewriting history
+        // after seeing what your partner said.
+        allow update, delete: if false;
+      }
+    }
+
+    // Presence for the "open together" reveal: a heartbeat each partner writes
+    // while holding. You may only write your own field.
+    match /couples/{coupleId}/presence/{exchangeId} {
+      allow read: if isMember(coupleId);
+      // Split create from update: on create there is no resource.data to diff.
+      allow create: if isMember(coupleId)
+                    && request.resource.data.keys().hasOnly([uid()]);
+      allow update: if isMember(coupleId)
+                    && request.resource.data.diff(resource.data).affectedKeys().hasOnly([uid()]);
+      allow delete: if false;
+    }
+
+    // Anything not named above is denied.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

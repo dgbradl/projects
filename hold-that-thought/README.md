@@ -6,10 +6,12 @@ you open it **together**.
 
 This is the **playable prototype** milestone: the full app experience runs on
 one device with a simulated partner ("Alex") who answers on their own schedule
-and even survives app restarts. Data lives locally (AsyncStorage). Sign-in with
-Google creates a real account; partner sync (Firebase), push notifications, and
-purchasable question packs come in later milestones — the data layer is already
-shaped for them (see `src/data/repositories.ts`).
+and even survives app restarts, with data local to the device (AsyncStorage).
+
+Configure Firebase and it becomes the real thing: two accounts, paired by an
+invite code, syncing live — see **[Using it with your partner](#using-it-with-your-partner)**.
+Push notifications and purchasable question packs come in later milestones; the
+data layer is already shaped for them (see `src/data/repositories.ts`).
 
 ## Running it on your phone
 
@@ -76,6 +78,61 @@ installed-app clients key their redirect off `<app-id>:/oauthredirect`.
 
 **Native sign-in needs a development build**, not Expo Go: Expo Go's URL scheme
 is `exp://`, which Google will not accept as a redirect. Web works in dev as-is.
+
+## Using it with your partner
+
+With Firebase configured the app stops simulating a partner and syncs with a
+real one. Two people, two devices, one shared history.
+
+1. **Create a Firebase project.** Enable **Authentication** (Google, and
+   Anonymous if you want a no-account way in) and **Cloud Firestore**. The free
+   Spark plan covers all of this — no billing card, because nothing here uses
+   Cloud Functions.
+2. `cp .env.example .env.local` and fill in the `EXPO_PUBLIC_FIREBASE_*` values
+   from *Project settings → General → Your apps → Web app*.
+3. `npm run deploy:web` — exports the web build and pushes it, along with
+   `firestore.rules`, to Firebase Hosting.
+4. Add the deployed origin to **Auth → Settings → Authorised domains**, and to
+   the Google OAuth client's authorised origins.
+5. Both of you open the URL and *Add to Home Screen*. One of you shares the
+   8-character code from the pairing screen; the other types it in.
+
+Leaving the Firebase values blank is a supported configuration, not a broken
+one: the app falls back to the original single-device stack with the simulated
+partner, which is what `npm run web` and the Playwright suite use.
+
+### How your answers stay secret
+
+The promise is that neither of you sees the other's answer until the reveal. That
+is enforced by the server, not by the app being well-behaved.
+
+Answer text lives in its own document per author
+(`couples/{id}/exchanges/{id}/answers/{uid}`), and `firestore.rules` will not
+release your partner's until the reveal has genuinely fired. The exchange
+document records only *that* someone answered, via `answeredBy`, which is what
+lets the app show "waiting for them" without leaking a word of it. Revealing
+early is refused unless both of you have actually answered, so you cannot peek
+and then write your own.
+
+One honest limit: for **open together** reveals the rule can only check that the
+exchange has been marked revealed, since presence is ephemeral. A determined
+partner could mark it early. Between the two of you that is a reasonable place to
+draw the line, but it is a trust boundary rather than a cryptographic one.
+
+### Running the rules tests
+
+The rules are the privacy boundary, so they have tests — but they need the
+Firestore emulator, which needs a Java runtime:
+
+```bash
+brew install --cask temurin      # any JDK will do
+npm run emulators                # in one terminal
+npm test                         # in another
+```
+
+Without the emulator those tests **skip** rather than fail, and the run reports
+them as skipped so a green `npm test` is never mistaken for having proved them.
+
 
 ## Development
 
