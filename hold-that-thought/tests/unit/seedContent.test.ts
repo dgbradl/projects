@@ -29,6 +29,13 @@ describe('seed content', () => {
     }
   });
 
+  it('every pack is ordered lightest-first', () => {
+    for (const pack of seedPacks) {
+      const levels = pack.questions.map((q) => q.intensity);
+      expect(levels).toEqual([...levels].sort());
+    }
+  });
+
   it('question text is globally unique', () => {
     const texts = seedPacks.flatMap((p) => p.questions.map((q) => q.text));
     expect(new Set(texts).size).toBe(texts.length);
