@@ -1,4 +1,4 @@
-import type { Answer, Category, Exchange, QuestionPack } from '@/domain/types';
+import type { Answer, Category, Exchange, QuestionPack, User } from '@/domain/types';
 
 // THE BACKEND BOUNDARY.
 // Screens and the store only ever touch these interfaces. Today they are backed
@@ -32,4 +32,27 @@ export interface PartnerService {
   requestPresence(exchangeId: string): void;
   releasePresence(exchangeId: string): void;
   subscribePresence(exchangeId: string, cb: (present: boolean) => void): () => void;
+}
+
+// Accounts. Today: Google OAuth straight from the client, session cached in
+// AsyncStorage. The Firebase milestone replaces the implementation with
+// signInWithCredential + a users/{uid} doc; this interface and every screen
+// above it stay exactly as they are.
+export interface AuthService {
+  /** Rehydrate a previous session on launch. Resolves null when signed out. */
+  restore(): Promise<User | null>;
+  signInWithGoogle(): Promise<User>;
+  /** Device-local account, used before OAuth credentials are configured. */
+  continueAsGuest(): Promise<User>;
+  signOut(): Promise<void>;
+  /** False when no OAuth client ID is present for this platform. */
+  isGoogleConfigured(): boolean;
+}
+
+/** Thrown when the user closes the Google consent screen without finishing. */
+export class SignInCancelledError extends Error {
+  constructor() {
+    super('Sign-in was cancelled.');
+    this.name = 'SignInCancelledError';
+  }
 }

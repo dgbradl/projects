@@ -1,3 +1,4 @@
+import { Image } from 'expo-image';
 import { Alert, Platform, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 
 import { BottomBar } from '@/components/BottomBar';
@@ -5,6 +6,7 @@ import { Sparkle } from '@/components/Icons';
 import { InkButton } from '@/components/InkButton';
 import { PaperField } from '@/components/PaperField';
 import { PaperScreen } from '@/components/PaperScreen';
+import { initialsOf } from '@/auth/user';
 import { useAppStore } from '@/store/useAppStore';
 import { colors, radii, spacing, type } from '@/theme/tokens';
 
@@ -14,6 +16,8 @@ export default function SettingsScreen() {
   const setPartnerName = useAppStore((s) => s.setPartnerName);
   const setImpatientMode = useAppStore((s) => s.setImpatientMode);
   const resetAll = useAppStore((s) => s.resetAll);
+  const user = useAppStore((s) => s.user);
+  const signOut = useAppStore((s) => s.signOut);
 
   function confirmReset() {
     if (Platform.OS === 'web') {
@@ -26,6 +30,18 @@ export default function SettingsScreen() {
     ]);
   }
 
+  function confirmSignOut() {
+    const message = 'Your questions and answers stay on this device.';
+    if (Platform.OS === 'web') {
+      if (window.confirm(`Sign out? ${message}`)) void signOut();
+      return;
+    }
+    Alert.alert('Sign out?', message, [
+      { text: 'Stay signed in', style: 'cancel' },
+      { text: 'Sign out', style: 'destructive', onPress: () => void signOut() },
+    ]);
+  }
+
   return (
     <PaperScreen edges={['top', 'left', 'right', 'bottom']}>
       <ScrollView contentContainerStyle={styles.scroll} testID="settings-screen">
@@ -34,6 +50,38 @@ export default function SettingsScreen() {
           <Text style={[type.script, styles.heading]}>You Two</Text>
           <Sparkle size={14} color="rgba(38,34,29,0.5)" />
         </View>
+
+        {user && (
+          <View style={styles.section} testID="account-section">
+            <Text style={[type.label, styles.sectionTitle]}>Your account</Text>
+            <View style={styles.accountRow}>
+              {user.photoUrl ? (
+                <Image source={{ uri: user.photoUrl }} style={styles.accountAvatar} contentFit="cover" />
+              ) : (
+                <View style={[styles.accountAvatar, styles.accountAvatarFallback]}>
+                  <Text style={styles.accountInitials}>{initialsOf(user)}</Text>
+                </View>
+              )}
+              <View style={styles.accountCopy}>
+                <Text style={[type.body, { color: colors.ink }]} testID="account-name">
+                  {user.name}
+                </Text>
+                <Text style={[type.small, styles.hint]} testID="account-detail">
+                  {user.provider === 'google'
+                    ? (user.email ?? 'Signed in with Google')
+                    : 'Guest account — this device only'}
+                </Text>
+              </View>
+            </View>
+            <InkButton
+              label="Sign out"
+              color={colors.charcoal}
+              variant="outline"
+              onPress={confirmSignOut}
+              testID="sign-out"
+            />
+          </View>
+        )}
 
         <View style={styles.section}>
           <Text style={[type.label, styles.sectionTitle]}>Your partner’s name</Text>
@@ -101,6 +149,23 @@ const styles = StyleSheet.create({
     borderRadius: radii.card,
     padding: spacing.lg,
   },
+  accountRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.lg,
+    backgroundColor: colors.card,
+    borderRadius: radii.card,
+    padding: spacing.lg,
+  },
+  accountAvatar: { width: 48, height: 48, borderRadius: 24, backgroundColor: colors.pink },
+  accountAvatarFallback: { alignItems: 'center', justifyContent: 'center' },
+  accountInitials: {
+    fontFamily: 'Oswald_500Medium',
+    fontSize: 15,
+    color: colors.ink,
+    textTransform: 'uppercase',
+  },
+  accountCopy: { flex: 1, gap: 2 },
   packCopy: { flex: 1, gap: 2 },
   packCount: { color: colors.inkSoft },
 });

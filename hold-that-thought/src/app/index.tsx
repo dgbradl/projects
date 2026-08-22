@@ -1,4 +1,4 @@
-import { Redirect, router } from 'expo-router';
+import { router } from 'expo-router';
 import { useMemo } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
@@ -6,6 +6,7 @@ import { BottomBar } from '@/components/BottomBar';
 import { Heart, Sparkle } from '@/components/Icons';
 import { InkButton } from '@/components/InkButton';
 import { PaperScreen } from '@/components/PaperScreen';
+import { initialsOf } from '@/auth/user';
 import { timelineKindOf } from '@/domain/exchangeMachine';
 import { useAppStore } from '@/store/useAppStore';
 import { colors, radii, spacing, type } from '@/theme/tokens';
@@ -54,7 +55,7 @@ function StatusRow({ title, subtitle, count, bg, badgeBg, badgeColor, onPress, t
 export default function HomeScreen() {
   const exchanges = useAppStore((s) => s.exchanges);
   const partnerName = useAppStore((s) => s.settings.partnerName);
-  const welcomed = useAppStore((s) => s.settings.welcomed);
+  const user = useAppStore((s) => s.user);
   const now = useAppStore((s) => s.now);
 
   const counts = useMemo(() => {
@@ -66,10 +67,9 @@ export default function HomeScreen() {
     };
   }, [exchanges, now]);
 
-  // first launch: show the title card before the app
-  if (!welcomed) {
-    return <Redirect href="/welcome" />;
-  }
+  // No session: the root layout is already redirecting to /welcome. Render
+  // nothing rather than a Redirect so the two guards can't race.
+  if (!user) return null;
 
   return (
     <PaperScreen edges={['top', 'left', 'right', 'bottom']}>
@@ -79,7 +79,7 @@ export default function HomeScreen() {
           <Text style={[type.script, styles.greeting]}>Lovebirds.</Text>
           <View style={styles.avatars}>
             <View style={styles.avatar}>
-              <Text style={styles.avatarText}>You</Text>
+              <Text style={styles.avatarText}>{initialsOf(user)}</Text>
             </View>
             <View style={styles.dots} />
             <Heart size={16} color={colors.pinkDeep} />

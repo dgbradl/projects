@@ -87,3 +87,31 @@ export interface TimelineEntry {
 export const ME = 'me';
 export const PARTNER = 'partner';
 export const LOCAL_COUPLE = 'local-couple';
+
+// ── Accounts ────────────────────────────────────────────────────────────────
+// A signed-in identity. `id` is the provider's stable subject (Google's `sub`
+// claim), so it survives email changes and is what the future Firebase
+// milestone will key `users/{id}` on. 'guest' accounts are device-local and
+// exist so the prototype stays playable before OAuth credentials are wired up.
+
+export type AuthProvider = 'google' | 'guest';
+
+export interface User {
+  id: string;
+  provider: AuthProvider;
+  email: string | null;
+  name: string;
+  photoUrl: string | null;
+  createdAt: number;
+  lastSignInAt: number;
+}
+
+// What we persist between launches. Deliberately NOT the raw id_token: there is
+// no server to present it to, so keeping it at rest would be secret material
+// with no consumer. Re-authenticating mints a fresh one.
+export interface StoredSession {
+  user: User;
+  signedInAt: number;
+}
+
+export type AuthStatus = 'restoring' | 'signed_out' | 'signing_in' | 'signed_in';

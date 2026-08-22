@@ -15,12 +15,28 @@ test.beforeEach(async ({ page }) => {
     try {
       // Fresh app state once per test (not per navigation — the init script
       // reruns on every goto, and wiping mid-test would erase exchanges).
-      // Impatient mode is pre-set so the mock partner answers in seconds.
+      // Impatient mode is pre-set so the mock partner answers in seconds, and a
+      // guest session is pre-seeded so tests start past the sign-in gate.
       if (!window.sessionStorage.getItem('e2e-init')) {
         window.localStorage.clear();
         window.localStorage.setItem(
           'htt:settings',
-          JSON.stringify({ partnerName: 'Alex', impatientMode: true, welcomed: true })
+          JSON.stringify({ partnerName: 'Alex', impatientMode: true })
+        );
+        window.localStorage.setItem(
+          'htt:auth:session',
+          JSON.stringify({
+            user: {
+              id: 'guest-e2e',
+              provider: 'guest',
+              email: null,
+              name: 'Guest',
+              photoUrl: null,
+              createdAt: 0,
+              lastSignInAt: 0,
+            },
+            signedInAt: 0,
+          })
         );
         window.sessionStorage.setItem('e2e-init', '1');
       }
@@ -28,16 +44,54 @@ test.beforeEach(async ({ page }) => {
   });
 });
 
-test('first launch shows the welcome title card', async ({ page }) => {
+// Drop the pre-seeded session to simulate a signed-out first launch.
+async function signOutAndReload(page: Page, path = '/') {
+  await page.evaluate(() => window.localStorage.removeItem('htt:auth:session'));
+  await page.goto(path);
+  await page.getByTestId('app-ready').waitFor({ timeout: 30_000 });
+}
+
+test('first launch shows the sign-in gate', async ({ page }) => {
   await ready(page);
-  // simulate a true first launch: drop the settings the init script preseeded
-  await page.evaluate(() => window.localStorage.removeItem('htt:settings'));
+  await signOutAndReload(page);
+  await expect(page.getByTestId('welcome-screen')).toBeVisible();
+  await expect(page.getByTestId('google-sign-in')).toBeVisible();
+  await page.screenshot({ path: `${SHOTS}/00-welcome.png`, fullPage: true });
+
+  // No OAuth client ID is configured in CI, so Google is offered but inert and
+  // the guest door is what gets you in.
+  await expect(page.getByTestId('google-not-configured')).toBeVisible();
+  await page.getByTestId('continue-as-guest').click();
+  await expect(page.getByTestId('home-screen')).toBeVisible();
+});
+
+test('the sign-in gate guards deep links, not just the home route', async ({ page }) => {
+  await ready(page);
+  await signOutAndReload(page, '/timeline');
+  await expect(page.getByTestId('welcome-screen')).toBeVisible();
+  await expect(page.getByTestId('timeline-screen')).toBeHidden();
+});
+
+test('a signed-in session survives a reload', async ({ page }) => {
+  await ready(page);
+  await signOutAndReload(page);
+  await page.getByTestId('continue-as-guest').click();
+  await expect(page.getByTestId('home-screen')).toBeVisible();
+
   await page.reload();
   await page.getByTestId('app-ready').waitFor({ timeout: 30_000 });
-  await expect(page.getByTestId('welcome-screen')).toBeVisible();
-  await page.screenshot({ path: `${SHOTS}/00-welcome.png`, fullPage: true });
-  await page.getByTestId('create-account').click();
   await expect(page.getByTestId('home-screen')).toBeVisible();
+  await expect(page.getByTestId('welcome-screen')).toBeHidden();
+});
+
+test('settings shows the account and can sign out', async ({ page }) => {
+  await ready(page, '/settings');
+  await expect(page.getByTestId('account-section')).toBeVisible();
+  await expect(page.getByTestId('account-detail')).toContainText('Guest account');
+
+  page.on('dialog', (d) => void d.accept());
+  await page.getByTestId('sign-out').click();
+  await expect(page.getByTestId('welcome-screen')).toBeVisible();
 });
 
 test('home renders the lovebirds dashboard', async ({ page }) => {

@@ -1,4 +1,4 @@
-import { Stack } from 'expo-router';
+import { Stack, useRouter, useSegments } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { useEffect } from 'react';
 import { AppState, View } from 'react-native';
@@ -14,6 +14,9 @@ export default function RootLayout() {
   const fontsLoaded = useAppFonts();
   const hydrated = useAppStore((s) => s.hydrated);
   const init = useAppStore((s) => s.init);
+  const user = useAppStore((s) => s.user);
+  const segments = useSegments();
+  const router = useRouter();
 
   useEffect(() => {
     void init();
@@ -29,6 +32,15 @@ export default function RootLayout() {
   }, []);
 
   const ready = fontsLoaded && hydrated;
+
+  // Auth gate for every route, not just "/" — deep links to /timeline or
+  // /settings have to land on the welcome screen too when signed out.
+  const onWelcome = segments[0] === 'welcome';
+  useEffect(() => {
+    if (!ready) return;
+    if (!user && !onWelcome) router.replace('/welcome');
+    else if (user && onWelcome) router.replace('/');
+  }, [ready, user, onWelcome, router]);
 
   useEffect(() => {
     if (ready) void SplashScreen.hideAsync();

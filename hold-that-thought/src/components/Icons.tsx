@@ -156,3 +156,28 @@ export function CategoryIcon({ categoryId, size = 22, color = '#26221D' }: IconP
       return <Sprout size={size} color={color} />;
   }
 }
+
+// Google's four-colour "G". Brand guidelines require the mark keep its own
+// colours on a light surface, so this one deliberately ignores `color`.
+export function GoogleG({ size = 20 }: { size?: number }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24">
+      <Path
+        d="M23.06 12.25c0-.85-.08-1.67-.22-2.45H12v4.64h6.2c-.27 1.44-1.08 2.66-2.3 3.48v2.9h3.72c2.18-2 3.44-4.96 3.44-8.57z"
+        fill="#4285F4"
+      />
+      <Path
+        d="M12 23.5c3.1 0 5.7-1.03 7.62-2.78l-3.72-2.9c-1.03.69-2.35 1.1-3.9 1.1-2.98 0-5.5-2.02-6.4-4.73H1.75v2.98C3.66 20.92 7.53 23.5 12 23.5z"
+        fill="#34A853"
+      />
+      <Path
+        d="M5.6 14.19a6.9 6.9 0 0 1 0-4.38V6.83H1.75a11.5 11.5 0 0 0 0 10.34l3.85-2.98z"
+        fill="#FBBC05"
+      />
+      <Path
+        d="M12 4.75c1.68 0 3.19.58 4.38 1.72l3.28-3.28C17.7 1.3 15.1.25 12 .25 7.53.25 3.66 2.83 1.75 6.83L5.6 9.81C6.5 7.1 9.02 4.75 12 4.75z"
+        fill="#EA4335"
+      />
+    </Svg>
+  );
+}
