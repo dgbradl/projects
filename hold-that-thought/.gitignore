@@ -50,3 +50,7 @@ playwright-report/
 
 # Names your own Firebase project, not the app's
 .firebaserc
+
+# Firebase CLI's per-machine upload cache (hashes of already-deployed files).
+# Regenerated on every deploy; nothing here describes the app.
+.firebase/
