@@ -2,6 +2,8 @@ import { router } from 'expo-router';
 import { useMemo } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
+import { BottomBar } from '@/components/BottomBar';
+import { Sparkle } from '@/components/Icons';
 import { InkButton } from '@/components/InkButton';
 import { PaperScreen } from '@/components/PaperScreen';
 import { TimelineCard } from '@/components/TimelineCard';
@@ -24,14 +26,20 @@ export default function TimelineScreen() {
   );
 
   return (
-    <PaperScreen edges={['left', 'right']}>
+    <PaperScreen edges={['top', 'left', 'right', 'bottom']}>
       <ScrollView contentContainerStyle={styles.scroll} testID="timeline-screen">
+        <View style={styles.headingRow}>
+          <Sparkle size={14} color="rgba(38,34,29,0.5)" />
+          <Text style={[type.script, styles.heading]}>Our Timeline</Text>
+          <Sparkle size={14} color="rgba(38,34,29,0.5)" />
+        </View>
+
         {entries.length === 0 ? (
           <View style={styles.empty}>
             <Text style={[type.body, styles.emptyText]}>
-              Nothing here yet. Draw a card and ask {partnerName} something.
+              Nothing here yet. Ask {partnerName} something and it becomes part of your story.
             </Text>
-            <InkButton label="Draw a card" onPress={() => router.dismissTo('/')} />
+            <InkButton label="Browse Questions" onPress={() => router.dismissTo('/browse')} />
           </View>
         ) : (
           entries.map(({ exchange, kind }) => (
@@ -48,12 +56,22 @@ export default function TimelineScreen() {
           ))
         )}
       </ScrollView>
+      <BottomBar />
     </PaperScreen>
   );
 }
 
 const styles = StyleSheet.create({
-  scroll: { padding: spacing.xl, paddingBottom: spacing.xxl },
+  scroll: { padding: spacing.xl, paddingBottom: spacing.xl },
+  headingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.md,
+    marginBottom: spacing.lg,
+    marginTop: spacing.sm,
+  },
+  heading: { color: colors.ink, textAlign: 'center' },
   empty: { gap: spacing.xl, marginTop: spacing.xxl },
-  emptyText: { color: colors.inkFaded, textAlign: 'center', fontStyle: 'italic' },
+  emptyText: { color: colors.inkSoft, textAlign: 'center', fontStyle: 'italic' },
 });

@@ -7,18 +7,28 @@ import { colors } from '@/theme/tokens';
 
 const grain = require('../../assets/textures/paper-grain.png');
 
+export type ScreenTone = 'cream' | 'sage' | 'charcoal' | 'pink';
+
+const toneColors: Record<ScreenTone, string> = {
+  cream: colors.cream,
+  sage: colors.sage,
+  charcoal: colors.charcoal,
+  pink: colors.pink,
+};
+
 interface Props {
   children: ReactNode;
   style?: ViewStyle;
   edges?: ('top' | 'bottom' | 'left' | 'right')[];
+  tone?: ScreenTone;
 }
 
-// Aged-paper backdrop for every screen: flat cream base with a tiled grain
-// overlay. react-native-web doesn't support resizeMode="repeat", so web tiles
-// the texture with CSS instead.
-export function PaperScreen({ children, style, edges = ['top', 'left', 'right'] }: Props) {
+// Textured paper backdrop in the design file's screen tones (cream, sage,
+// charcoal, pink). react-native-web doesn't support resizeMode="repeat", so
+// web tiles the grain with CSS instead.
+export function PaperScreen({ children, style, edges = ['top', 'left', 'right'], tone = 'cream' }: Props) {
   return (
-    <View style={styles.base}>
+    <View style={[styles.base, { backgroundColor: toneColors[tone] }]}>
       {Platform.OS === 'web' ? (
         <View
           style={[
@@ -38,7 +48,7 @@ export function PaperScreen({ children, style, edges = ['top', 'left', 'right'] 
 }
 
 const styles = StyleSheet.create({
-  base: { flex: 1, backgroundColor: colors.paper },
+  base: { flex: 1 },
   grain: { opacity: 0.5 },
   content: { flex: 1 },
 });

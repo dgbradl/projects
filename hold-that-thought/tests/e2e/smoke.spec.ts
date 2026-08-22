@@ -25,17 +25,20 @@ test.beforeEach(async ({ page }) => {
   });
 });
 
-test('home renders the card table', async ({ page }) => {
+test('home renders the lovebirds dashboard', async ({ page }) => {
   await ready(page);
   await expect(page.getByTestId('home-screen')).toBeVisible();
-  await expect(page.getByText('Hold That Thought')).toBeVisible();
-  await expect(page.getByTestId('card-fan')).toBeVisible();
+  await expect(page.getByText('Lovebirds.')).toBeVisible();
+  await expect(page.getByTestId('row-your-turn')).toBeVisible();
+  await expect(page.getByTestId('row-in-progress')).toBeVisible();
+  await expect(page.getByTestId('row-revealed')).toBeVisible();
   await page.screenshot({ path: `${SHOTS}/01-home.png`, fullPage: true });
 });
 
 test('browse decks and open a category', async ({ page }) => {
   await ready(page, '/browse');
   await expect(page.getByTestId('browse-screen')).toBeVisible();
+  await expect(page.getByTestId('surprise-me')).toBeVisible();
   await page.screenshot({ path: `${SHOTS}/02-browse.png`, fullPage: true });
 
   await page.getByTestId('category-spicy').click();
@@ -43,6 +46,13 @@ test('browse decks and open a category', async ({ page }) => {
   await expect(page.getByTestId('deck-card')).toBeVisible();
   await page.getByTestId('next-question').click();
   await page.screenshot({ path: `${SHOTS}/03-deck-spicy.png`, fullPage: true });
+});
+
+test('surprise me opens the ask flow with a drawn question', async ({ page }) => {
+  await ready(page, '/browse');
+  await page.getByTestId('surprise-me').click();
+  await expect(page.getByTestId('ask-screen')).toBeVisible();
+  await expect(page.getByTestId('seal-send')).toBeVisible();
 });
 
 test('full loop: ask → answer → partner answers → instant reveal → timeline', async ({ page }) => {

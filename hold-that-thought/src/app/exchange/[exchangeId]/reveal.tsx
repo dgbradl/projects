@@ -1,11 +1,11 @@
 import * as Haptics from 'expo-haptics';
-import { Redirect, router, useLocalSearchParams } from 'expo-router';
+import { Redirect, Stack, router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { CardFlip } from '@/components/CardFlip';
+import { Heart, Sparkle } from '@/components/Icons';
 import { InkButton } from '@/components/InkButton';
-import { LetterpressText } from '@/components/LetterpressText';
 import { PaperScreen } from '@/components/PaperScreen';
 import { CardBack, PlayingCard } from '@/components/PlayingCard';
 import { RevealHoldButton } from '@/components/RevealHoldButton';
@@ -53,7 +53,7 @@ export default function RevealScreen() {
 
   if (!exchange) {
     return (
-      <PaperScreen edges={['left', 'right']} style={styles.center}>
+      <PaperScreen edges={['left', 'right']} tone="sage" style={styles.center}>
         <Text style={type.body}>This exchange has wandered off.</Text>
       </PaperScreen>
     );
@@ -78,15 +78,17 @@ export default function RevealScreen() {
   }
 
   return (
-    <PaperScreen edges={['left', 'right', 'bottom']}>
+    <PaperScreen edges={['left', 'right', 'bottom']} tone="sage">
+      <Stack.Screen options={{ headerStyle: { backgroundColor: colors.sage }, title: '' }} />
       <ScrollView contentContainerStyle={styles.scroll} testID="reveal-screen">
-        <Text style={[type.body, styles.question]}>{exchange.question.text}</Text>
-
         {status === 'locked' && simultaneous && !showFlipped ? (
           <View style={styles.ritual} testID="hold-ritual">
-            <LetterpressText variant="title" style={styles.centerText}>
-              Open it together
-            </LetterpressText>
+            <View style={styles.headingRow}>
+              <Sparkle size={13} color="rgba(38,34,29,0.5)" />
+              <Text style={[type.script, styles.heading]}>Open it together</Text>
+              <Sparkle size={13} color="rgba(38,34,29,0.5)" />
+            </View>
+            <Text style={[type.body, styles.subhead]}>“{exchange.question.text}”</Text>
             <RevealHoldButton
               partnerPresent={partnerPresent}
               partnerName={partnerName}
@@ -100,40 +102,53 @@ export default function RevealScreen() {
 
         {status === 'revealable' && !showFlipped ? (
           <View style={styles.ritual}>
-            <LetterpressText variant="title" style={styles.centerText}>
-              Both answers are in
-            </LetterpressText>
-            <InkButton label="Turn the cards" onPress={() => void open()} color={colors.stamp} testID="open-cards" />
+            <View style={styles.headingRow}>
+              <Sparkle size={13} color="rgba(38,34,29,0.5)" />
+              <Text style={[type.script, styles.heading]}>Ready to reveal</Text>
+              <Sparkle size={13} color="rgba(38,34,29,0.5)" />
+            </View>
+            <Text style={[type.body, styles.subhead]}>“{exchange.question.text}”</Text>
+            <InkButton label="Turn the card" onPress={() => void open()} testID="open-cards" />
           </View>
         ) : null}
 
         {showFlipped || status === 'revealed' ? (
           <View style={styles.cards} testID="revealed-cards">
+            <View style={styles.headingRow}>
+              <Sparkle size={13} color="rgba(38,34,29,0.5)" />
+              <Text style={[type.script, styles.heading]}>Revealed</Text>
+              <Sparkle size={13} color="rgba(38,34,29,0.5)" />
+            </View>
+            <View style={styles.bothRow}>
+              <Text style={[type.body, styles.subhead]}>You both answered! </Text>
+              <Heart size={15} color={colors.pinkDeep} />
+            </View>
+
             <CardFlip
               flipped={showFlipped}
-              delayMs={animate ? 200 : 0}
-              durationMs={animate ? 600 : 0}
-              front={<CardBack style={styles.cardSize} label="YOU" />}
+              delayMs={animate ? 250 : 0}
+              durationMs={animate ? 700 : 0}
+              front={<CardBack style={styles.cardSize} label="TOGETHER" />}
               back={
                 <PlayingCard category={category} style={styles.cardSize}>
-                  <Text style={[type.label, styles.who]}>You</Text>
-                  <Text style={[type.hand, styles.answer]}>{mine?.text ?? '—'}</Text>
+                  <Text style={[type.title, styles.questionSmall]}>{exchange.question.text}</Text>
+                  <View style={styles.answerBlock}>
+                    <Text style={[type.label, styles.who]}>Your answer</Text>
+                    <Text style={[type.hand, styles.answer]}>{mine?.text ?? '—'}</Text>
+                  </View>
+                  <View style={styles.divider} />
+                  <View style={styles.answerBlock}>
+                    <Text style={[type.label, styles.who]}>{partnerName}’s answer</Text>
+                    <Text style={[type.hand, styles.answer, styles.theirSlant]}>{theirs?.text ?? '—'}</Text>
+                  </View>
                 </PlayingCard>
               }
             />
-            <CardFlip
-              flipped={showFlipped}
-              delayMs={animate ? 900 : 0}
-              durationMs={animate ? 600 : 0}
-              front={<CardBack style={styles.cardSize} label={partnerName.toUpperCase()} />}
-              back={
-                <PlayingCard category={category} style={styles.cardSize}>
-                  <Text style={[type.label, styles.who]}>{partnerName}</Text>
-                  <Text style={[type.hand, styles.answer, styles.theirSlant]}>{theirs?.text ?? '—'}</Text>
-                </PlayingCard>
-              }
-            />
-            <InkButton label="Back home" variant="outline" onPress={() => router.dismissTo('/')} />
+
+            <InkButton label="Back Home" onPress={() => router.dismissTo('/')} />
+            <Pressable onPress={() => router.dismissTo('/browse')} testID="next-question-link">
+              <Text style={[type.button, styles.nextLink]}>Next Question</Text>
+            </Pressable>
           </View>
         ) : null}
       </ScrollView>
@@ -142,14 +157,20 @@ export default function RevealScreen() {
 }
 
 const styles = StyleSheet.create({
-  scroll: { padding: spacing.xl, gap: spacing.xl, paddingBottom: spacing.xxl },
+  scroll: { padding: spacing.xl, gap: spacing.lg, paddingBottom: spacing.xxl, flexGrow: 1, justifyContent: 'center' },
   center: { alignItems: 'center', justifyContent: 'center' },
-  centerText: { textAlign: 'center' },
-  question: { color: colors.inkFaded, textAlign: 'center', fontStyle: 'italic' },
-  ritual: { gap: spacing.xl, marginTop: spacing.xxl },
-  cards: { gap: spacing.xl },
-  cardSize: { minHeight: 170 },
-  who: { color: colors.inkFaded, fontSize: 10 },
-  answer: { color: colors.ink },
+  headingRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.md },
+  heading: { color: colors.ink, textAlign: 'center' },
+  bothRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center' },
+  subhead: { color: colors.ink, textAlign: 'center', opacity: 0.8 },
+  ritual: { gap: spacing.xl },
+  cards: { gap: spacing.lg },
+  cardSize: { minHeight: 320 },
+  questionSmall: { color: colors.ink, fontSize: 18, lineHeight: 26, textAlign: 'center' },
+  answerBlock: { alignItems: 'center', gap: 2, marginTop: spacing.md },
+  who: { color: colors.inkSoft, fontSize: 10 },
+  answer: { color: colors.ink, textAlign: 'center' },
   theirSlant: { transform: [{ rotate: '0.4deg' }] },
+  divider: { height: 1, backgroundColor: colors.paperDeep, marginVertical: spacing.sm, marginHorizontal: spacing.xl },
+  nextLink: { color: colors.ink, textAlign: 'center', textDecorationLine: 'underline', fontSize: 15 },
 });

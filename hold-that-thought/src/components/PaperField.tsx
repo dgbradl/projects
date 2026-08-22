@@ -15,10 +15,10 @@ export function PaperField({ hand, style, ...props }: TextInputProps & { hand?: 
 
 const styles = StyleSheet.create({
   field: {
-    backgroundColor: colors.linen,
+    backgroundColor: colors.card,
     borderWidth: 1.5,
     borderColor: colors.paperDeep,
-    borderRadius: radii.button,
+    borderRadius: radii.card - 6,
     padding: spacing.lg,
     color: colors.ink,
     textAlignVertical: 'top',

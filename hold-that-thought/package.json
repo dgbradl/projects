@@ -5,8 +5,10 @@
   "dependencies": {
     "@expo-google-fonts/alfa-slab-one": "^0.4.1",
     "@expo-google-fonts/caveat": "^0.4.2",
+    "@expo-google-fonts/dancing-script": "^0.4.2",
     "@expo-google-fonts/lora": "^0.4.2",
     "@expo-google-fonts/oswald": "^0.4.2",
+    "@expo-google-fonts/playfair-display": "^0.4.2",
     "@expo/ui": "~57.0.12",
     "@react-native-async-storage/async-storage": "^2.2.0",
     "expo": "~57.0.15",

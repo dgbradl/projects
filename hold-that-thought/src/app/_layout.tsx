@@ -42,21 +42,21 @@ export default function RootLayout() {
       <View testID="app-ready" collapsable={false} style={{ flex: 1 }}>
         <Stack
           screenOptions={{
-            headerStyle: { backgroundColor: colors.paper },
+            headerStyle: { backgroundColor: colors.cream },
             headerTintColor: colors.ink,
             headerTitleStyle: { fontFamily: fonts.label },
             headerShadowVisible: false,
-            contentStyle: { backgroundColor: colors.paper },
+            contentStyle: { backgroundColor: colors.cream },
           }}>
           <Stack.Screen name="index" options={{ headerShown: false }} />
-          <Stack.Screen name="browse/index" options={{ title: 'THE DECKS' }} />
+          <Stack.Screen name="browse/index" options={{ headerShown: false }} />
           <Stack.Screen name="browse/[categoryId]" options={{ title: 'DRAW A CARD' }} />
           <Stack.Screen name="ask" options={{ title: 'POSE A QUESTION', presentation: 'modal' }} />
-          <Stack.Screen name="exchange/[exchangeId]/index" options={{ title: 'BETWEEN US' }} />
+          <Stack.Screen name="exchange/[exchangeId]/index" options={{ title: '' }} />
           <Stack.Screen name="exchange/[exchangeId]/answer" options={{ title: 'YOUR ANSWER' }} />
-          <Stack.Screen name="exchange/[exchangeId]/reveal" options={{ title: 'THE REVEAL' }} />
-          <Stack.Screen name="timeline" options={{ title: 'OUR TIMELINE' }} />
-          <Stack.Screen name="settings" options={{ title: 'SETTINGS' }} />
+          <Stack.Screen name="exchange/[exchangeId]/reveal" options={{ title: '' }} />
+          <Stack.Screen name="timeline" options={{ headerShown: false }} />
+          <Stack.Screen name="settings" options={{ headerShown: false }} />
         </Stack>
       </View>
     </GestureHandlerRootView>

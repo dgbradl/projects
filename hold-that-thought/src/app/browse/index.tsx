@@ -1,84 +1,136 @@
 import { router } from 'expo-router';
+import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import Svg, { Circle } from 'react-native-svg';
 
-import { LetterpressText } from '@/components/LetterpressText';
-import { PaperScreen } from '@/components/PaperScreen';
+import { BottomBar } from '@/components/BottomBar';
+import { CategoryIcon, Dice, Sparkle } from '@/components/Icons';
 import { categoryColor } from '@/components/CategoryChip';
+import { PaperScreen } from '@/components/PaperScreen';
+import type { CategoryId } from '@/domain/types';
 import { useAppStore } from '@/store/useAppStore';
 import { colors, radii, spacing, type } from '@/theme/tokens';
-
-// Ticket-stub perforation dots along the card edge.
-function Perforation() {
-  const dots = Array.from({ length: 12 }, (_, i) => i);
-  return (
-    <Svg width={8} height={140} viewBox="0 0 8 140" style={styles.perf}>
-      {dots.map((i) => (
-        <Circle key={i} cx={4} cy={6 + i * 12} r={2.5} fill={colors.paper} />
-      ))}
-    </Svg>
-  );
-}
 
 export default function BrowseScreen() {
   const categories = useAppStore((s) => s.categories);
   const packs = useAppStore((s) => s.packs);
+  const [filter, setFilter] = useState<CategoryId | 'all'>('all');
+
+  const shown = filter === 'all' ? categories : categories.filter((c) => c.id === filter);
+
+  function surpriseMe() {
+    const all = packs.flatMap((p) => p.questions);
+    if (all.length === 0) return;
+    const q = all[Math.floor(Math.random() * all.length)];
+    router.push({ pathname: '/ask', params: { questionId: q.id } });
+  }
 
   return (
-    <PaperScreen edges={['left', 'right']}>
+    <PaperScreen edges={['top', 'left', 'right', 'bottom']}>
       <ScrollView contentContainerStyle={styles.scroll} testID="browse-screen">
-        <Text style={[type.small, styles.intro]}>Pick a deck, then draw or choose a card.</Text>
-        {categories.map((cat) => {
-          const count = packs.filter((p) => p.categoryId === cat.id).reduce((n, p) => n + p.questions.length, 0);
-          return (
-            <Pressable
-              key={cat.id}
-              testID={`category-${cat.id}`}
-              onPress={() => router.push({ pathname: '/browse/[categoryId]', params: { categoryId: cat.id } })}>
-              <View style={styles.ticketWrap}>
-                <View style={styles.shadow} />
-                <View style={[styles.ticket, { backgroundColor: categoryColor(cat) }]}>
-                  <Perforation />
-                  <View style={styles.ticketBody}>
-                    <LetterpressText variant="title" color={colors.linen}>
-                      {cat.label}
-                    </LetterpressText>
-                    <Text style={[type.small, styles.tagline]}>{cat.tagline}</Text>
-                    <Text style={[type.label, styles.count]}>{count} cards</Text>
-                  </View>
-                </View>
+        <View style={styles.headingRow}>
+          <Sparkle size={14} color="rgba(38,34,29,0.5)" />
+          <Text style={[type.script, styles.heading]}>Browse Questions</Text>
+          <Sparkle size={14} color="rgba(38,34,29,0.5)" />
+        </View>
+
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
+          <Pressable onPress={() => setFilter('all')} testID="filter-all">
+            <View style={[styles.chip, filter === 'all' && styles.chipActive]}>
+              <Text style={[styles.chipText, filter === 'all' && styles.chipTextActive]}>All</Text>
+            </View>
+          </Pressable>
+          {categories.map((c) => (
+            <Pressable key={c.id} onPress={() => setFilter(filter === c.id ? 'all' : c.id)} testID={`filter-${c.id}`}>
+              <View style={[styles.chip, filter === c.id && styles.chipActive]}>
+                <Text style={[styles.chipText, filter === c.id && styles.chipTextActive]}>{c.label}</Text>
               </View>
             </Pressable>
-          );
-        })}
+          ))}
+        </ScrollView>
+
+        <View style={styles.rows}>
+          {shown.map((cat) => {
+            const count = packs.filter((p) => p.categoryId === cat.id).reduce((n, p) => n + p.questions.length, 0);
+            return (
+              <Pressable
+                key={cat.id}
+                testID={`category-${cat.id}`}
+                onPress={() => router.push({ pathname: '/browse/[categoryId]', params: { categoryId: cat.id } })}>
+                <View style={[styles.catRow, { backgroundColor: categoryColor(cat) }]}>
+                  <View style={styles.catText}>
+                    <Text style={[type.title, styles.catTitle]}>{cat.label}</Text>
+                    <Text style={[type.small, styles.catTagline]}>{cat.tagline}</Text>
+                    <Text style={[type.label, styles.catCount]}>{count} questions</Text>
+                  </View>
+                  <View style={styles.iconCircle}>
+                    <CategoryIcon categoryId={cat.id} size={24} color={colors.ink} />
+                  </View>
+                </View>
+              </Pressable>
+            );
+          })}
+        </View>
+
+        <Pressable onPress={surpriseMe} testID="surprise-me">
+          <View style={styles.surprise}>
+            <Text style={[type.button, styles.surpriseText]}>Surprise Me</Text>
+            <Dice size={20} />
+          </View>
+        </Pressable>
       </ScrollView>
+      <BottomBar />
     </PaperScreen>
   );
 }
 
 const styles = StyleSheet.create({
-  scroll: { padding: spacing.xl, gap: spacing.lg, paddingBottom: spacing.xxl },
-  intro: { color: colors.inkFaded, fontStyle: 'italic', textAlign: 'center' },
-  ticketWrap: {},
-  shadow: {
-    position: 'absolute',
-    top: 4,
-    left: 4,
-    right: -4,
-    bottom: -4,
-    borderRadius: radii.card,
-    backgroundColor: colors.inkFaded,
+  scroll: { padding: spacing.xl, gap: spacing.lg, paddingBottom: spacing.xl },
+  headingRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.md, marginTop: spacing.sm },
+  heading: { color: colors.ink, textAlign: 'center' },
+  chips: { gap: spacing.sm, paddingVertical: spacing.xs },
+  chip: {
+    borderRadius: radii.chip,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: 7,
+    backgroundColor: 'transparent',
+    borderWidth: 1.5,
+    borderColor: 'rgba(38,34,29,0.25)',
   },
-  ticket: {
+  chipActive: { backgroundColor: colors.charcoal, borderColor: colors.charcoal },
+  chipText: { fontFamily: 'Lora_400Regular', fontSize: 13, color: colors.ink },
+  chipTextActive: { color: colors.card },
+  rows: { gap: spacing.lg },
+  catRow: {
+    borderRadius: radii.card,
+    padding: spacing.xl,
     flexDirection: 'row',
-    borderWidth: 2,
-    borderColor: colors.ink,
-    borderRadius: radii.card,
-    overflow: 'hidden',
-    minHeight: 110,
+    alignItems: 'center',
+    shadowColor: colors.ink,
+    shadowOpacity: 0.15,
+    shadowRadius: 5,
+    shadowOffset: { width: 0, height: 3 },
+    elevation: 2,
   },
-  perf: { marginLeft: 6, alignSelf: 'center' },
-  ticketBody: { flex: 1, padding: spacing.lg, gap: spacing.xs, justifyContent: 'center' },
-  tagline: { color: colors.linen, fontStyle: 'italic' },
-  count: { color: colors.linen, fontSize: 10, opacity: 0.85 },
+  catText: { flex: 1, gap: 2 },
+  catTitle: { color: colors.ink, fontSize: 20 },
+  catTagline: { color: colors.ink, opacity: 0.75 },
+  catCount: { color: colors.ink, opacity: 0.6, fontSize: 10, marginTop: spacing.xs },
+  iconCircle: {
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    backgroundColor: 'rgba(248,243,231,0.85)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  surprise: {
+    backgroundColor: colors.charcoal,
+    borderRadius: radii.button,
+    paddingVertical: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.md,
+  },
+  surpriseText: { color: colors.card },
 });

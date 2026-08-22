@@ -51,18 +51,18 @@ export default function CategoryDeckScreen() {
 
   if (!category || questions.length === 0) {
     return (
-      <PaperScreen edges={['left', 'right']} style={styles.center}>
+      <PaperScreen edges={['left', 'right']} tone="sage" style={styles.center}>
         <Text style={type.body}>This deck is empty.</Text>
       </PaperScreen>
     );
   }
 
   return (
-    <PaperScreen edges={['left', 'right']}>
-      <Stack.Screen options={{ title: category.label.toUpperCase() }} />
+    <PaperScreen edges={['left', 'right']} tone="sage">
+      <Stack.Screen options={{ title: category.label.toUpperCase(), headerStyle: { backgroundColor: colors.sage } }} />
       <View style={styles.container} testID="deck-screen">
-        <Text style={[type.small, styles.hint]}>
-          Swipe the card to browse — {index + 1} of {questions.length}
+        <Text style={[type.label, styles.counter]}>
+          {index + 1} of {questions.length}
         </Text>
 
         <GestureDetector gesture={swipe}>
@@ -73,15 +73,17 @@ export default function CategoryDeckScreen() {
           </Animated.View>
         </GestureDetector>
 
+        <Text style={[type.small, styles.hint]}>Swipe the card to browse</Text>
+
         <View style={styles.controls}>
           <View style={styles.row}>
-            <InkButton label="‹ Prev" variant="outline" onPress={() => cycle(-1)} style={styles.half} />
-            <InkButton label="Next ›" variant="outline" onPress={() => cycle(1)} style={styles.half} testID="next-question" />
+            <InkButton label="‹ Prev" variant="outline" color={colors.charcoal} onPress={() => cycle(-1)} style={styles.half} />
+            <InkButton label="Next ›" variant="outline" color={colors.charcoal} onPress={() => cycle(1)} style={styles.half} testID="next-question" />
           </View>
           <InkButton
             label="Draw random"
             variant="outline"
-            color={colors.plum}
+            color={colors.charcoal}
             onPress={() => setIndex(Math.floor(Math.random() * questions.length))}
             testID="draw-random"
           />
@@ -97,10 +99,11 @@ export default function CategoryDeckScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, padding: spacing.xl, gap: spacing.xl, justifyContent: 'center' },
+  container: { flex: 1, padding: spacing.xl, gap: spacing.lg, justifyContent: 'center' },
   center: { alignItems: 'center', justifyContent: 'center' },
-  hint: { color: colors.inkFaded, textAlign: 'center', fontStyle: 'italic' },
-  card: { minHeight: 240 },
+  counter: { color: colors.ink, textAlign: 'center', opacity: 0.7 },
+  hint: { color: colors.ink, textAlign: 'center', fontStyle: 'italic', opacity: 0.65 },
+  card: { minHeight: 260 },
   controls: { gap: spacing.md },
   row: { flexDirection: 'row', gap: spacing.md },
   half: { flex: 1 },

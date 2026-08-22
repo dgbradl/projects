@@ -1,21 +1,19 @@
-import { Redirect, router, useLocalSearchParams } from 'expo-router';
+import { Redirect, Stack, router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { CountdownTimer } from '@/components/CountdownTimer';
+import { Lock, Sparkle } from '@/components/Icons';
 import { InkButton } from '@/components/InkButton';
-import { LetterpressText } from '@/components/LetterpressText';
 import { PaperScreen } from '@/components/PaperScreen';
-import { PlayingCard, QuestionText } from '@/components/PlayingCard';
 import { hasAnswered, statusOf } from '@/domain/exchangeMachine';
 import { ME } from '@/domain/types';
 import { getRepos, useAppStore } from '@/store/useAppStore';
-import { colors, spacing, type } from '@/theme/tokens';
+import { colors, radii, spacing, type } from '@/theme/tokens';
 
 export default function ExchangeHubScreen() {
   const { exchangeId } = useLocalSearchParams<{ exchangeId: string }>();
   const exchange = useAppStore((s) => s.exchanges.find((e) => e.id === exchangeId));
-  const categories = useAppStore((s) => s.categories);
   const partnerName = useAppStore((s) => s.settings.partnerName);
   const now = useAppStore((s) => s.now);
   const [stage, setStage] = useState<'unseen' | 'thinking' | 'done'>('done');
@@ -40,8 +38,8 @@ export default function ExchangeHubScreen() {
 
   if (!exchange) {
     return (
-      <PaperScreen edges={['left', 'right']} style={styles.center}>
-        <Text style={type.body}>This exchange has wandered off.</Text>
+      <PaperScreen edges={['left', 'right']} tone="charcoal" style={styles.center}>
+        <Text style={[type.body, { color: colors.card }]}>This exchange has wandered off.</Text>
       </PaperScreen>
     );
   }
@@ -54,41 +52,52 @@ export default function ExchangeHubScreen() {
     return <Redirect href={{ pathname: '/exchange/[exchangeId]/reveal', params: { exchangeId: exchange.id } }} />;
   }
 
-  const category = categories.find((c) => c.id === exchange.question.categoryId);
+  const scheduled = status === 'locked' && exchange.revealPolicy.mode === 'scheduled';
 
   return (
-    <PaperScreen edges={['left', 'right']}>
+    <PaperScreen edges={['left', 'right', 'bottom']} tone="charcoal">
+      <Stack.Screen
+        options={{
+          headerStyle: { backgroundColor: colors.charcoal },
+          headerTintColor: colors.card,
+          title: '',
+        }}
+      />
       <View style={styles.container} testID="exchange-hub">
-        <PlayingCard category={category}>
-          <QuestionText>{exchange.question.text}</QuestionText>
-        </PlayingCard>
+        <View style={styles.headingRow}>
+          <Sparkle size={13} color="rgba(248,243,231,0.7)" />
+          <Text style={[type.script, styles.heading]}>In Progress</Text>
+          <Sparkle size={13} color="rgba(248,243,231,0.7)" />
+        </View>
 
-        {status === 'one_answered' ? (
-          <View style={styles.statusBlock} testID="waiting-state">
-            <LetterpressText variant="title" style={styles.centerText}>
-              Your answer is sealed
-            </LetterpressText>
-            <Text style={[type.body, styles.statusCopy]}>
-              {stage === 'unseen'
-                ? `${partnerName} hasn’t seen it yet.`
-                : stage === 'thinking'
-                  ? `${partnerName} is thinking…`
-                  : `Waiting on ${partnerName}…`}
-            </Text>
+        <View style={styles.cardWrap}>
+          <View style={styles.cardSheet} />
+          <View style={styles.card} testID={scheduled ? 'sealed-state' : 'waiting-state'}>
+            <Lock size={54} color={colors.charcoal} />
+            {scheduled && exchange.revealPolicy.mode === 'scheduled' ? (
+              <>
+                <Text style={[type.labelBig, styles.cardTitle]}>Sealed for now</Text>
+                <Text style={[type.small, styles.cardCopy]}>Both answers are in. Opens in</Text>
+                <CountdownTimer until={exchange.revealPolicy.revealAt} />
+              </>
+            ) : (
+              <>
+                <Text style={[type.labelBig, styles.cardTitle]}>Waiting on{'\n'}your partner</Text>
+                <Text style={[type.small, styles.cardCopy]}>
+                  {stage === 'unseen'
+                    ? `${partnerName} hasn’t seen it yet. We’ll reveal your answers when you’re both done.`
+                    : `${partnerName} is thinking… We’ll reveal your answers when you’re both done.`}
+                </Text>
+              </>
+            )}
           </View>
-        ) : null}
+        </View>
 
-        {status === 'locked' && exchange.revealPolicy.mode === 'scheduled' ? (
-          <View style={styles.statusBlock} testID="sealed-state">
-            <LetterpressText variant="title" style={styles.centerText}>
-              Sealed
-            </LetterpressText>
-            <Text style={[type.body, styles.statusCopy]}>Both answers are in. Opens in</Text>
-            <CountdownTimer until={exchange.revealPolicy.revealAt} />
-          </View>
-        ) : null}
+        <Text style={[type.body, styles.question]} numberOfLines={2}>
+          “{exchange.question.text}”
+        </Text>
 
-        <InkButton label="Back home" variant="outline" onPress={() => router.dismissTo('/')} />
+        <InkButton label="See Other Questions" color={colors.sage} onPress={() => router.dismissTo('/')} />
       </View>
     </PaperScreen>
   );
@@ -97,7 +106,29 @@ export default function ExchangeHubScreen() {
 const styles = StyleSheet.create({
   container: { flex: 1, padding: spacing.xl, gap: spacing.xl, justifyContent: 'center' },
   center: { alignItems: 'center', justifyContent: 'center' },
-  centerText: { textAlign: 'center' },
-  statusBlock: { gap: spacing.sm, alignItems: 'center' },
-  statusCopy: { color: colors.inkFaded, textAlign: 'center' },
+  headingRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.md },
+  heading: { color: colors.card, textAlign: 'center' },
+  cardWrap: { marginHorizontal: spacing.md },
+  cardSheet: {
+    position: 'absolute',
+    top: 6,
+    left: 8,
+    right: -6,
+    bottom: -6,
+    borderRadius: radii.card,
+    backgroundColor: 'rgba(248,243,231,0.25)',
+    transform: [{ rotate: '2deg' }],
+  },
+  card: {
+    backgroundColor: colors.pink,
+    borderRadius: radii.card,
+    padding: spacing.xxl,
+    alignItems: 'center',
+    gap: spacing.lg,
+    minHeight: 280,
+    justifyContent: 'center',
+  },
+  cardTitle: { color: colors.charcoal, textAlign: 'center' },
+  cardCopy: { color: colors.charcoal, textAlign: 'center', opacity: 0.85 },
+  question: { color: 'rgba(248,243,231,0.75)', textAlign: 'center', fontStyle: 'italic' },
 });

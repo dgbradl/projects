@@ -1,11 +1,11 @@
 import type { ReactNode } from 'react';
 import { StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
-import Svg, { Circle, Line } from 'react-native-svg';
 
 import type { Category } from '@/domain/types';
 import { colors, radii, spacing, type } from '@/theme/tokens';
 
-import { CategoryChip, categoryColor } from './CategoryChip';
+import { CategoryChip } from './CategoryChip';
+import { Sparkle } from './Icons';
 
 interface FaceProps {
   category?: Category;
@@ -15,39 +15,37 @@ interface FaceProps {
   testID?: string;
 }
 
-// A question card: linen face, ink border, hard offset shadow — vintage print.
+// Cream question card with the stacked-paper effect from the design file:
+// two offset sheets peeking out behind, script category, sparkle accents.
 export function PlayingCard({ category, children, footer, style, testID }: FaceProps) {
   return (
     <View style={[styles.wrap, style]} testID={testID}>
-      <View style={styles.shadow} />
-      <View style={[styles.face, category && { borderColor: categoryColor(category) }]}>
-        <View style={styles.innerRule}>
-          {category ? <CategoryChip category={category} /> : null}
-          <View style={styles.body}>{children}</View>
-          {footer ? <View style={styles.footer}>{footer}</View> : null}
+      <View style={[styles.sheet, styles.sheetBack]} />
+      <View style={[styles.sheet, styles.sheetMid]} />
+      <View style={styles.face}>
+        <View style={styles.sparkleTL}>
+          <Sparkle size={12} color="rgba(38,34,29,0.35)" />
         </View>
+        <View style={styles.sparkleBR}>
+          <Sparkle size={16} color="rgba(38,34,29,0.35)" />
+        </View>
+        {category ? <CategoryChip category={category} /> : null}
+        <View style={styles.body}>{children}</View>
+        {footer ? <View>{footer}</View> : null}
       </View>
     </View>
   );
 }
 
-// Card back: deep paper with a diamond-rule ornament, used face-down in reveals.
+// Face-down card: charcoal sheet with a sparkle monogram.
 export function CardBack({ style, label = 'HTT' }: { style?: StyleProp<ViewStyle>; label?: string }) {
   return (
     <View style={[styles.wrap, style]}>
-      <View style={styles.shadow} />
+      <View style={[styles.sheet, styles.sheetBack]} />
+      <View style={[styles.sheet, styles.sheetMid]} />
       <View style={[styles.face, styles.backFace]}>
-        <View style={[styles.innerRule, styles.backRule]}>
-          <Svg width={72} height={72} viewBox="0 0 72 72">
-            <Circle cx={36} cy={36} r={26} stroke={colors.inkFaded} strokeWidth={2} fill="none" />
-            <Circle cx={36} cy={36} r={31} stroke={colors.inkFaded} strokeWidth={1} fill="none" strokeDasharray="3 4" />
-            <Line x1={36} y1={14} x2={36} y2={22} stroke={colors.inkFaded} strokeWidth={2} />
-            <Line x1={36} y1={50} x2={36} y2={58} stroke={colors.inkFaded} strokeWidth={2} />
-            <Line x1={14} y1={36} x2={22} y2={36} stroke={colors.inkFaded} strokeWidth={2} />
-            <Line x1={50} y1={36} x2={58} y2={36} stroke={colors.inkFaded} strokeWidth={2} />
-          </Svg>
-          <Text style={[type.label, styles.backLabel]}>{label}</Text>
-        </View>
+        <Sparkle size={34} color={colors.pink} />
+        <Text style={[type.label, styles.backLabel]}>{label}</Text>
       </View>
     </View>
   );
@@ -59,35 +57,38 @@ export function QuestionText({ children }: { children: ReactNode }) {
 
 const styles = StyleSheet.create({
   wrap: {},
-  shadow: {
+  sheet: {
     position: 'absolute',
-    top: 4,
-    left: 4,
-    right: -4,
-    bottom: -4,
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
     borderRadius: radii.card,
-    backgroundColor: colors.inkFaded,
+    backgroundColor: colors.card,
+    shadowColor: colors.ink,
+    shadowOpacity: 0.15,
+    shadowRadius: 5,
+    shadowOffset: { width: 0, height: 3 },
+    elevation: 2,
   },
+  sheetBack: { transform: [{ rotate: '2.2deg' }, { translateY: 4 }], backgroundColor: '#EFE8D8' },
+  sheetMid: { transform: [{ rotate: '-1.4deg' }, { translateY: 2 }], backgroundColor: '#F4EEDF' },
   face: {
-    backgroundColor: colors.linen,
-    borderWidth: 2,
-    borderColor: colors.ink,
+    backgroundColor: colors.card,
     borderRadius: radii.card,
-    padding: spacing.sm,
+    padding: spacing.xl,
     minHeight: 180,
-  },
-  innerRule: {
-    flex: 1,
-    borderWidth: 1,
-    borderColor: colors.paperDeep,
-    borderRadius: radii.card - 6,
-    padding: spacing.lg,
     gap: spacing.md,
+    shadowColor: colors.ink,
+    shadowOpacity: 0.18,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 3,
   },
+  sparkleTL: { position: 'absolute', top: 14, left: 16 },
+  sparkleBR: { position: 'absolute', bottom: 16, right: 18 },
   body: { flex: 1, justifyContent: 'center' },
-  footer: {},
   question: { color: colors.ink, textAlign: 'center' },
-  backFace: { backgroundColor: colors.paperDeep },
-  backRule: { alignItems: 'center', justifyContent: 'center', borderColor: colors.inkFaded },
-  backLabel: { color: colors.inkFaded, marginTop: spacing.sm },
+  backFace: { backgroundColor: colors.charcoal, alignItems: 'center', justifyContent: 'center' },
+  backLabel: { color: colors.card, marginTop: spacing.md },
 });

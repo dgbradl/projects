@@ -2,7 +2,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
-import { CategoryChip } from '@/components/CategoryChip';
+import { categoryColor } from '@/components/CategoryChip';
 import { InkButton } from '@/components/InkButton';
 import { PaperField } from '@/components/PaperField';
 import { PaperScreen } from '@/components/PaperScreen';
@@ -102,42 +102,48 @@ export default function AskScreen() {
           <View style={styles.section}>
             <Text style={[type.label, styles.sectionTitle]}>File under</Text>
             <View style={styles.chipRow}>
-              {categories.map((c) => (
-                <Pressable key={c.id} onPress={() => setCustomCategory(c.id)} testID={`pick-cat-${c.id}`}>
-                  <View style={[styles.chipWrap, customCategory === c.id && styles.chipActive]}>
-                    <CategoryChip category={c} />
-                  </View>
-                </Pressable>
-              ))}
+              {categories.map((c) => {
+                const active = customCategory === c.id;
+                return (
+                  <Pressable key={c.id} onPress={() => setCustomCategory(c.id)} testID={`pick-cat-${c.id}`}>
+                    <View
+                      style={[
+                        styles.catChip,
+                        { borderColor: categoryColor(c) },
+                        active && { backgroundColor: categoryColor(c) },
+                      ]}>
+                      <Text style={[styles.catChipText, active && { color: colors.ink }]}>{c.label}</Text>
+                    </View>
+                  </Pressable>
+                );
+              })}
             </View>
           </View>
         ) : null}
 
         <View style={styles.section}>
           <Text style={[type.label, styles.sectionTitle]}>The reveal</Text>
-          {policyOptions.map((opt) => (
-            <Pressable key={opt.key} onPress={() => setChoice(opt.key)} testID={`policy-${opt.key}`}>
-              <View style={[styles.stamp, choice === opt.key && styles.stampActive]}>
-                <Text style={[type.label, { color: choice === opt.key ? colors.linen : colors.stamp }]}>
-                  {opt.label}
-                </Text>
-                <Text
-                  style={[
-                    type.small,
-                    { color: choice === opt.key ? colors.linen : colors.inkFaded, fontStyle: 'italic' },
-                  ]}>
-                  {opt.hint}
-                </Text>
-              </View>
-            </Pressable>
-          ))}
+          {policyOptions.map((opt) => {
+            const active = choice === opt.key;
+            return (
+              <Pressable key={opt.key} onPress={() => setChoice(opt.key)} testID={`policy-${opt.key}`}>
+                <View style={[styles.policy, active && styles.policyActive]}>
+                  <Text style={[type.button, { color: active ? colors.card : colors.ink, fontSize: 15 }]}>
+                    {opt.label}
+                  </Text>
+                  <Text style={[type.small, { color: active ? colors.card : colors.inkSoft, fontStyle: 'italic' }]}>
+                    {opt.hint}
+                  </Text>
+                </View>
+              </Pressable>
+            );
+          })}
         </View>
 
         <InkButton
-          label={`Seal & send to ${partnerName}`}
+          label={`Send to ${partnerName}`}
           onPress={() => void sealAndSend()}
           disabled={!text}
-          color={colors.stamp}
           testID="seal-send"
         />
         <Text style={[type.small, styles.note]}>You’ll answer it too — neither of you peeks until the reveal.</Text>
@@ -148,26 +154,38 @@ export default function AskScreen() {
 
 const styles = StyleSheet.create({
   scroll: { padding: spacing.xl, gap: spacing.xl, paddingBottom: spacing.xxl },
-  card: { minHeight: 200 },
-  customInput: { minHeight: 110, backgroundColor: 'transparent', borderWidth: 0, ...type.question, textAlign: 'center' },
+  card: { minHeight: 210 },
+  customInput: {
+    minHeight: 110,
+    backgroundColor: 'transparent',
+    borderWidth: 0,
+    fontFamily: 'PlayfairDisplay_700Bold',
+    fontSize: 21,
+    lineHeight: 30,
+    textAlign: 'center',
+  },
   section: { gap: spacing.sm },
-  sectionTitle: { color: colors.inkFaded },
+  sectionTitle: { color: colors.inkSoft },
   chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
-  chipWrap: { opacity: 0.55, borderRadius: radii.chip },
-  chipActive: { opacity: 1, transform: [{ scale: 1.06 }] },
-  stamp: {
+  catChip: {
+    borderRadius: radii.chip,
     borderWidth: 2,
-    borderColor: colors.stamp,
-    borderRadius: radii.button,
-    borderStyle: 'dashed',
-    paddingVertical: spacing.sm,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 5,
+  },
+  catChipText: { fontFamily: 'Lora_400Regular', fontSize: 13, color: colors.ink },
+  policy: {
+    borderRadius: radii.card,
+    borderWidth: 1.5,
+    borderColor: 'rgba(38,34,29,0.3)',
+    paddingVertical: spacing.md,
     paddingHorizontal: spacing.lg,
     marginBottom: spacing.sm,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: colors.linen,
+    backgroundColor: colors.card,
   },
-  stampActive: { backgroundColor: colors.stamp, borderStyle: 'solid' },
-  note: { color: colors.inkFaded, textAlign: 'center', fontStyle: 'italic' },
+  policyActive: { backgroundColor: colors.charcoal, borderColor: colors.charcoal },
+  note: { color: colors.inkSoft, textAlign: 'center', fontStyle: 'italic' },
 });

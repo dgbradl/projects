@@ -1,5 +1,7 @@
 import { Alert, Platform, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 
+import { BottomBar } from '@/components/BottomBar';
+import { Sparkle } from '@/components/Icons';
 import { InkButton } from '@/components/InkButton';
 import { PaperField } from '@/components/PaperField';
 import { PaperScreen } from '@/components/PaperScreen';
@@ -25,14 +27,19 @@ export default function SettingsScreen() {
   }
 
   return (
-    <PaperScreen edges={['left', 'right']}>
+    <PaperScreen edges={['top', 'left', 'right', 'bottom']}>
       <ScrollView contentContainerStyle={styles.scroll} testID="settings-screen">
+        <View style={styles.headingRow}>
+          <Sparkle size={14} color="rgba(38,34,29,0.5)" />
+          <Text style={[type.script, styles.heading]}>You Two</Text>
+          <Sparkle size={14} color="rgba(38,34,29,0.5)" />
+        </View>
+
         <View style={styles.section}>
           <Text style={[type.label, styles.sectionTitle]}>Your partner’s name</Text>
           <PaperField
             defaultValue={settings.partnerName}
             onEndEditing={(e) => void setPartnerName(e.nativeEvent.text)}
-            onBlur={undefined}
             placeholder="Alex"
             testID="partner-name-input"
           />
@@ -50,7 +57,7 @@ export default function SettingsScreen() {
             <Switch
               value={settings.impatientMode}
               onValueChange={(v) => void setImpatientMode(v)}
-              trackColor={{ true: colors.tealDeep, false: colors.paperDeep }}
+              trackColor={{ true: colors.sageDeep, false: colors.paperDeep }}
               testID="impatient-switch"
             />
           </View>
@@ -70,29 +77,30 @@ export default function SettingsScreen() {
           <Text style={[type.small, styles.hint]}>More decks will be available in the shop, someday.</Text>
         </View>
 
-        <InkButton label="Erase all data" color={colors.stamp} variant="outline" onPress={confirmReset} testID="reset-data" />
+        <InkButton label="Erase all data" color={colors.charcoal} variant="outline" onPress={confirmReset} testID="reset-data" />
       </ScrollView>
+      <BottomBar />
     </PaperScreen>
   );
 }
 
 const styles = StyleSheet.create({
-  scroll: { padding: spacing.xl, gap: spacing.xxl, paddingBottom: spacing.xxl },
+  scroll: { padding: spacing.xl, gap: spacing.xl, paddingBottom: spacing.xl },
+  headingRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.md, marginTop: spacing.sm },
+  heading: { color: colors.ink, textAlign: 'center' },
   section: { gap: spacing.sm },
-  sectionTitle: { color: colors.inkFaded },
-  hint: { color: colors.inkFaded, fontStyle: 'italic' },
+  sectionTitle: { color: colors.inkSoft },
+  hint: { color: colors.inkSoft, fontStyle: 'italic' },
   switchRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.lg },
   switchCopy: { flex: 1, gap: spacing.xs },
   packRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.md,
-    backgroundColor: colors.linen,
-    borderWidth: 1.5,
-    borderColor: colors.paperDeep,
-    borderRadius: radii.button,
-    padding: spacing.md,
+    backgroundColor: colors.card,
+    borderRadius: radii.card,
+    padding: spacing.lg,
   },
   packCopy: { flex: 1, gap: 2 },
-  packCount: { color: colors.inkFaded },
+  packCount: { color: colors.inkSoft },
 });

@@ -1,6 +1,6 @@
-import { router, useLocalSearchParams } from 'expo-router';
+import { Stack, router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text } from 'react-native';
+import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { InkButton } from '@/components/InkButton';
 import { PaperField } from '@/components/PaperField';
@@ -21,7 +21,7 @@ export default function AnswerScreen() {
 
   if (!exchange) {
     return (
-      <PaperScreen edges={['left', 'right']} style={styles.centerScreen}>
+      <PaperScreen edges={['left', 'right']} tone="sage" style={styles.centerScreen}>
         <Text style={type.body}>This exchange has wandered off.</Text>
       </PaperScreen>
     );
@@ -38,13 +38,14 @@ export default function AnswerScreen() {
   }
 
   return (
-    <PaperScreen edges={['left', 'right', 'bottom']}>
+    <PaperScreen edges={['left', 'right', 'bottom']} tone="sage">
+      <Stack.Screen options={{ headerStyle: { backgroundColor: colors.sage } }} />
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         style={styles.flex}
         keyboardVerticalOffset={90}>
         <ScrollView contentContainerStyle={styles.scroll} testID="answer-screen">
-          <PlayingCard category={category}>
+          <PlayingCard category={category} style={styles.card}>
             <QuestionText>{exchange.question.text}</QuestionText>
           </PlayingCard>
 
@@ -52,10 +53,12 @@ export default function AnswerScreen() {
             <Text style={[type.body, styles.done]}>Your answer is already sealed away.</Text>
           ) : (
             <>
-              <Text style={[type.label, styles.prompt]}>Write yours — no peeking</Text>
+              <View style={styles.tag}>
+                <Text style={[type.label, styles.tagText]}>Write your answer</Text>
+              </View>
               <PaperField
                 hand
-                placeholder="Dear you…"
+                placeholder="Start typing…"
                 value={text}
                 onChangeText={setText}
                 multiline
@@ -64,10 +67,9 @@ export default function AnswerScreen() {
                 testID="answer-input"
               />
               <InkButton
-                label="Seal my answer"
+                label="I’m Done"
                 onPress={() => void submit()}
                 disabled={!text.trim()}
-                color={colors.stamp}
                 testID="seal-answer"
               />
             </>
@@ -82,7 +84,16 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   scroll: { padding: spacing.xl, gap: spacing.lg, paddingBottom: spacing.xxl },
   centerScreen: { alignItems: 'center', justifyContent: 'center' },
-  prompt: { color: colors.inkFaded },
-  input: { minHeight: 140 },
-  done: { color: colors.inkFaded, textAlign: 'center', fontStyle: 'italic' },
+  card: { minHeight: 240 },
+  tag: {
+    alignSelf: 'center',
+    backgroundColor: colors.charcoal,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: 6,
+    marginTop: -spacing.xl - 10,
+    transform: [{ rotate: '-1.2deg' }],
+  },
+  tagText: { color: colors.card, fontSize: 11 },
+  input: { minHeight: 130 },
+  done: { color: colors.ink, textAlign: 'center', fontStyle: 'italic' },
 });

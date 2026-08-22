@@ -5,19 +5,20 @@ import { colors, radii, spacing, type } from '@/theme/tokens';
 interface Props {
   label: string;
   onPress: () => void;
-  color?: string;
+  color?: string; // pill fill (solid) or border/text (outline)
+  textColor?: string;
   variant?: 'solid' | 'outline';
   disabled?: boolean;
   style?: StyleProp<ViewStyle>;
   testID?: string;
 }
 
-// Vintage print button: hard offset shadow instead of a soft native one.
-export function InkButton({ label, onPress, color = colors.tealDeep, variant = 'solid', disabled, style, testID }: Props) {
+// Rounded pill button from the design file, with a soft paper drop shadow.
+export function InkButton({ label, onPress, color = colors.pink, textColor, variant = 'solid', disabled, style, testID }: Props) {
   const solid = variant === 'solid';
+  const labelColor = textColor ?? (solid ? colors.ink : color);
   return (
     <View style={[styles.wrap, disabled && styles.disabled, style]}>
-      <View style={[styles.shadow, { backgroundColor: colors.inkFaded }]} />
       <Pressable
         testID={testID}
         accessibilityRole="button"
@@ -25,10 +26,10 @@ export function InkButton({ label, onPress, color = colors.tealDeep, variant = '
         onPress={onPress}
         style={({ pressed }) => [
           styles.face,
-          solid ? { backgroundColor: color, borderColor: color } : { backgroundColor: colors.linen, borderColor: color },
+          solid ? { backgroundColor: color } : { backgroundColor: 'transparent', borderWidth: 2, borderColor: color },
           pressed && styles.pressed,
         ]}>
-        <Text style={[type.label, styles.label, { color: solid ? colors.linen : color }]}>{label}</Text>
+        <Text style={[type.button, styles.label, { color: labelColor }]}>{label}</Text>
       </Pressable>
     </View>
   );
@@ -37,21 +38,17 @@ export function InkButton({ label, onPress, color = colors.tealDeep, variant = '
 const styles = StyleSheet.create({
   wrap: { alignSelf: 'stretch' },
   disabled: { opacity: 0.45 },
-  shadow: {
-    position: 'absolute',
-    top: 3,
-    left: 3,
-    right: -3,
-    bottom: -3,
-    borderRadius: radii.button,
-  },
   face: {
-    borderWidth: 2,
     borderRadius: radii.button,
-    paddingVertical: spacing.md,
-    paddingHorizontal: spacing.lg,
+    paddingVertical: 14,
+    paddingHorizontal: spacing.xl,
     alignItems: 'center',
+    shadowColor: colors.ink,
+    shadowOpacity: 0.18,
+    shadowRadius: 4,
+    shadowOffset: { width: 0, height: 3 },
+    elevation: 3,
   },
-  pressed: { transform: [{ translateX: 2 }, { translateY: 2 }] },
+  pressed: { transform: [{ translateY: 2 }], shadowOpacity: 0.08 },
   label: { textAlign: 'center' },
 });

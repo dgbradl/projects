@@ -1,149 +1,194 @@
 import { router } from 'expo-router';
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
-import { CardFan } from '@/components/CardFan';
+import { BottomBar } from '@/components/BottomBar';
+import { Heart, Sparkle } from '@/components/Icons';
 import { InkButton } from '@/components/InkButton';
-import { LetterpressText } from '@/components/LetterpressText';
 import { PaperScreen } from '@/components/PaperScreen';
 import { timelineKindOf } from '@/domain/exchangeMachine';
-import type { TimelineKind } from '@/domain/types';
 import { useAppStore } from '@/store/useAppStore';
 import { colors, radii, spacing, type } from '@/theme/tokens';
 
-const attentionCopy: Record<TimelineKind, string> = {
-  awaiting_you: 'needs your answer',
-  awaiting_partner: 'waiting on them',
-  locked: 'sealed',
-  ready: 'ready to open!',
-  revealed: '',
-};
+function greeting(): string {
+  const h = new Date().getHours();
+  if (h < 12) return 'Good morning,';
+  if (h < 18) return 'Good afternoon,';
+  return 'Good evening,';
+}
+
+interface StatusRowProps {
+  title: string;
+  subtitle: string;
+  count: number;
+  bg: string;
+  badgeBg: string;
+  badgeColor: string;
+  onPress: () => void;
+  testID: string;
+}
+
+// Stacked-paper status card: script title + count badge, caps subtitle, chevron.
+function StatusRow({ title, subtitle, count, bg, badgeBg, badgeColor, onPress, testID }: StatusRowProps) {
+  return (
+    <Pressable onPress={onPress} testID={testID}>
+      <View style={styles.rowWrap}>
+        <View style={[styles.rowSheet, { backgroundColor: bg }]} />
+        <View style={[styles.row, { backgroundColor: bg }]}>
+          <View style={styles.rowText}>
+            <View style={styles.rowTitleLine}>
+              <Text style={[type.scriptSmall, styles.rowTitle]}>{title}</Text>
+              <View style={[styles.badge, { backgroundColor: badgeBg }]}>
+                <Text style={[styles.badgeText, { color: badgeColor }]}>{count}</Text>
+              </View>
+            </View>
+            <Text style={[type.label, styles.rowSubtitle]}>{subtitle}</Text>
+          </View>
+          <Text style={styles.chevron}>›</Text>
+        </View>
+      </View>
+    </Pressable>
+  );
+}
 
 export default function HomeScreen() {
   const exchanges = useAppStore((s) => s.exchanges);
-  const packs = useAppStore((s) => s.packs);
   const partnerName = useAppStore((s) => s.settings.partnerName);
   const now = useAppStore((s) => s.now);
-  const [shuffleSignal, setShuffleSignal] = useState(0);
 
-  const attention = useMemo(
-    () =>
-      exchanges
-        .map((e) => ({ exchange: e, kind: timelineKindOf(e, now) }))
-        .filter((t) => t.kind !== 'revealed')
-        .sort((a, b) => b.exchange.createdAt - a.exchange.createdAt),
-    [exchanges, now]
-  );
-
-  function drawRandom() {
-    const all = packs.flatMap((p) => p.questions);
-    if (all.length === 0) return;
-    const q = all[Math.floor(Math.random() * all.length)];
-    router.push({ pathname: '/ask', params: { questionId: q.id, drawn: '1' } });
-  }
+  const counts = useMemo(() => {
+    const kinds = exchanges.map((e) => timelineKindOf(e, now));
+    return {
+      yourTurn: kinds.filter((k) => k === 'awaiting_you' || k === 'ready').length,
+      inProgress: kinds.filter((k) => k === 'awaiting_partner' || k === 'locked').length,
+      revealed: kinds.filter((k) => k === 'revealed').length,
+    };
+  }, [exchanges, now]);
 
   return (
-    <PaperScreen>
+    <PaperScreen edges={['top', 'left', 'right', 'bottom']}>
       <ScrollView contentContainerStyle={styles.scroll} testID="home-screen">
         <View style={styles.header}>
-          <LetterpressText variant="display" style={styles.title}>
-            Hold That Thought
-          </LetterpressText>
-          <Text style={[type.small, styles.subtitle]}>a question between you &amp; {partnerName}</Text>
-        </View>
-
-        <CardFan onDraw={drawRandom} shuffleSignal={shuffleSignal} />
-
-        <View style={styles.actions}>
-          <InkButton label="Draw a card" onPress={drawRandom} testID="draw-button" />
-          <View style={styles.row}>
-            <InkButton
-              label="Shuffle"
-              variant="outline"
-              onPress={() => setShuffleSignal((n) => n + 1)}
-              style={styles.half}
-              testID="shuffle-button"
-            />
-            <InkButton
-              label="Ask your own"
-              variant="outline"
-              onPress={() => router.push('/ask')}
-              style={styles.half}
-              testID="ask-own-button"
-            />
-          </View>
-          <View style={styles.row}>
-            <InkButton
-              label="The decks"
-              variant="outline"
-              color={colors.plum}
-              onPress={() => router.push('/browse')}
-              style={styles.half}
-              testID="browse-button"
-            />
-            <InkButton
-              label="Timeline"
-              variant="outline"
-              color={colors.plum}
-              onPress={() => router.push('/timeline')}
-              style={styles.half}
-              testID="timeline-button"
-            />
+          <Text style={[type.script, styles.greeting]}>{greeting()}</Text>
+          <Text style={[type.script, styles.greeting]}>Lovebirds.</Text>
+          <View style={styles.avatars}>
+            <View style={styles.avatar}>
+              <Text style={styles.avatarText}>You</Text>
+            </View>
+            <View style={styles.dots} />
+            <Heart size={16} color={colors.pinkDeep} />
+            <View style={styles.dots} />
+            <View style={[styles.avatar, { backgroundColor: colors.sage }]}>
+              <Text style={styles.avatarText}>{partnerName.slice(0, 1).toUpperCase()}</Text>
+            </View>
           </View>
         </View>
 
-        {attention.length > 0 ? (
-          <View style={styles.attention}>
-            <Text style={[type.label, styles.attentionTitle]}>Between you two</Text>
-            {attention.map(({ exchange, kind }) => (
-              <Pressable
-                key={exchange.id}
-                testID={`attention-${exchange.id}`}
-                onPress={() => router.push({ pathname: '/exchange/[exchangeId]', params: { exchangeId: exchange.id } })}
-                style={styles.attentionRow}>
-                <View
-                  style={[
-                    styles.badge,
-                    { backgroundColor: kind === 'ready' ? colors.tealDeep : kind === 'awaiting_you' ? colors.stamp : colors.paperDeep },
-                  ]}
-                />
-                <Text numberOfLines={1} style={[type.body, styles.attentionText]}>
-                  {exchange.question.text}
-                </Text>
-                <Text style={[type.label, styles.attentionKind]}>{attentionCopy[kind]}</Text>
-              </Pressable>
-            ))}
-          </View>
-        ) : null}
+        <View style={styles.rows}>
+          <StatusRow
+            title="Your Turn"
+            subtitle="New questions to answer"
+            count={counts.yourTurn}
+            bg={colors.card}
+            badgeBg={colors.pink}
+            badgeColor={colors.ink}
+            onPress={() => router.push('/timeline')}
+            testID="row-your-turn"
+          />
+          <StatusRow
+            title="In Progress"
+            subtitle="Waiting for each other"
+            count={counts.inProgress}
+            bg={colors.sage}
+            badgeBg={colors.charcoal}
+            badgeColor={colors.card}
+            onPress={() => router.push('/timeline')}
+            testID="row-in-progress"
+          />
+          <StatusRow
+            title="Revealed"
+            subtitle="Answers you’ve unlocked"
+            count={counts.revealed}
+            bg={colors.sageLight}
+            badgeBg={colors.charcoal}
+            badgeColor={colors.card}
+            onPress={() => router.push('/timeline')}
+            testID="row-revealed"
+          />
+        </View>
 
-        <Pressable onPress={() => router.push('/settings')} testID="settings-link">
-          <Text style={[type.label, styles.settings]}>Settings</Text>
-        </Pressable>
+        <InkButton label="Browse Questions" onPress={() => router.push('/browse')} testID="browse-button" />
+
+        <View style={styles.sparkles}>
+          <Sparkle size={10} color="rgba(38,34,29,0.35)" />
+          <Sparkle size={16} color="rgba(38,34,29,0.45)" />
+          <Sparkle size={10} color="rgba(38,34,29,0.35)" />
+        </View>
       </ScrollView>
+      <BottomBar />
     </PaperScreen>
   );
 }
 
 const styles = StyleSheet.create({
-  scroll: { padding: spacing.xl, gap: spacing.xl, paddingBottom: spacing.xxl },
-  header: { alignItems: 'center', gap: spacing.xs, marginTop: spacing.lg },
-  title: { textAlign: 'center' },
-  subtitle: { color: colors.inkFaded, fontStyle: 'italic' },
-  actions: { gap: spacing.md },
-  row: { flexDirection: 'row', gap: spacing.md },
-  half: { flex: 1 },
-  attention: {
-    backgroundColor: colors.linen,
+  scroll: { padding: spacing.xl, gap: spacing.xl, paddingBottom: spacing.xl, flexGrow: 1 },
+  header: { alignItems: 'center', gap: 0, marginTop: spacing.md },
+  greeting: { color: colors.ink, textAlign: 'center', lineHeight: 42 },
+  avatars: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, marginTop: spacing.lg },
+  avatar: {
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    backgroundColor: colors.pink,
+    alignItems: 'center',
+    justifyContent: 'center',
     borderWidth: 2,
-    borderColor: colors.paperDeep,
-    borderRadius: radii.card,
-    padding: spacing.lg,
-    gap: spacing.md,
+    borderColor: colors.card,
   },
-  attentionTitle: { color: colors.inkFaded },
-  attentionRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
-  badge: { width: 10, height: 10, borderRadius: 5, borderWidth: 1, borderColor: colors.ink },
-  attentionText: { flex: 1, color: colors.ink },
-  attentionKind: { color: colors.inkFaded, fontSize: 10 },
-  settings: { color: colors.inkFaded, textAlign: 'center' },
+  avatarText: { fontFamily: 'Oswald_500Medium', fontSize: 13, color: colors.ink, textTransform: 'uppercase' },
+  dots: {
+    width: 22,
+    borderBottomWidth: 2,
+    borderStyle: 'dotted',
+    borderColor: colors.inkSoft,
+  },
+  rows: { gap: spacing.lg },
+  rowWrap: {},
+  rowSheet: {
+    position: 'absolute',
+    top: 4,
+    left: 6,
+    right: -4,
+    bottom: -4,
+    borderRadius: radii.card,
+    opacity: 0.55,
+    transform: [{ rotate: '1.2deg' }],
+  },
+  row: {
+    borderRadius: radii.card,
+    paddingVertical: spacing.lg,
+    paddingHorizontal: spacing.xl,
+    flexDirection: 'row',
+    alignItems: 'center',
+    shadowColor: colors.ink,
+    shadowOpacity: 0.15,
+    shadowRadius: 5,
+    shadowOffset: { width: 0, height: 3 },
+    elevation: 2,
+  },
+  rowText: { flex: 1, gap: 2 },
+  rowTitleLine: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
+  rowTitle: { color: colors.ink },
+  rowSubtitle: { color: colors.inkSoft, fontSize: 10 },
+  badge: {
+    minWidth: 26,
+    height: 26,
+    borderRadius: 13,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 6,
+  },
+  badgeText: { fontFamily: 'Oswald_500Medium', fontSize: 13 },
+  chevron: { fontSize: 30, color: colors.ink, marginLeft: spacing.md, marginTop: -4 },
+  sparkles: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: spacing.md, marginTop: 'auto' },
 });
