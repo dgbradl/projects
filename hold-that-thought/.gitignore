@@ -47,3 +47,6 @@ example
 test-results/
 tests/e2e/__screenshots__/
 playwright-report/
+
+# Names your own Firebase project, not the app's
+.firebaserc

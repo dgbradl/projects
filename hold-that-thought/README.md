@@ -90,11 +90,20 @@ real one. Two people, two devices, one shared history.
    Cloud Functions.
 2. `cp .env.example .env.local` and fill in the `EXPO_PUBLIC_FIREBASE_*` values
    from *Project settings → General → Your apps → Web app*.
-3. `npm run deploy:web` — exports the web build and pushes it, along with
+3. Point the CLI at that project, once per machine:
+
+   ```bash
+   npx firebase login
+   npx firebase use --add          # pick the project; writes .firebaserc
+   ```
+
+   The CLI ships as a devDependency, so `npx firebase` works without a global
+   install. `.firebaserc` is gitignored — it names *your* project, not the app's.
+4. `npm run deploy:web` — exports the web build and pushes it, along with
    `firestore.rules`, to Firebase Hosting.
-4. Add the deployed origin to **Auth → Settings → Authorised domains**, and to
+5. Add the deployed origin to **Auth → Settings → Authorised domains**, and to
    the Google OAuth client's authorised origins.
-5. Both of you open the URL and *Add to Home Screen*. One of you shares the
+6. Both of you open the URL and *Add to Home Screen*. One of you shares the
    8-character code from the pairing screen; the other types it in.
 
 Leaving the Firebase values blank is a supported configuration, not a broken
