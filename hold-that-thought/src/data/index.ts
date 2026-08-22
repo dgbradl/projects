@@ -43,6 +43,11 @@ export interface Repositories {
  * also what the Playwright suite depends on.
  */
 export function shouldUseFirebase(): boolean {
+  // The Playwright suite drives the local AsyncStorage + mock-partner stack:
+  // there is no simulated partner on the Firestore path, so every flow test
+  // needs this one regardless of what credentials the developer has configured.
+  // Set by playwright.config.ts; nothing else should ever set it.
+  if (process.env.EXPO_PUBLIC_FORCE_LOCAL_STACK === '1') return false;
   return isFirebaseConfigured();
 }
 

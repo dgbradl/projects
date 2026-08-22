@@ -79,6 +79,7 @@ export default function AskScreen() {
       text,
       isCustom: !preset,
       parts: parts.length > 1 ? parts : null,
+      grenadeId: preset?.grenade?.id ?? null,
       revealPolicy: policyFrom(choice),
     });
     router.replace({ pathname: '/exchange/[exchangeId]/answer', params: { exchangeId: exchange.id } });

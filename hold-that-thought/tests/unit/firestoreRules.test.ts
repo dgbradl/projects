@@ -4,7 +4,7 @@ import {
   assertSucceeds,
   initializeTestEnvironment,
 } from '@firebase/rules-unit-testing';
-import { doc, getDoc, setDoc, updateDoc } from 'firebase/firestore';
+import { deleteField, doc, getDoc, setDoc, updateDoc } from 'firebase/firestore';
 import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
@@ -39,6 +39,7 @@ const THEM = 'uid-them';
 const OUTSIDER = 'uid-nosy';
 const COUPLE = 'couple-1';
 const EXCHANGE = 'exchange-1';
+const GRENADE = 'exchange-grenade';
 
 describe.skipIf(!available)('firestore.rules', () => {
   let env: RulesTestEnvironment;
@@ -152,8 +153,100 @@ describe.skipIf(!available)('firestore.rules', () => {
     await assertFails(setDoc(answerRef(db, THEM), { authorId: THEM, text: 'forged', answeredAt: 1 }));
     await assertSucceeds(setDoc(answerRef(db, ME), { authorId: ME, text: 'mine', answeredAt: 1 }));
   });
-});
 
+  // The two-party agreement on a grenade. The client shows a frame and asks
+  // both people to agree — but a screen is not a gate. These are the tests that
+  // say the SERVER will not hand over either answer until both have.
+  describe('grenade consent', () => {
+    const grenadeAnswer = (db: TestDb, uid: string) =>
+      doc(db, 'couples', COUPLE, 'exchanges', GRENADE, 'answers', uid);
+    const consentRef = (db: TestDb) => doc(db, 'couples', COUPLE, 'consents', GRENADE);
+
+    beforeEach(async () => {
+      await env.withSecurityRulesDisabled(async (ctx) => {
+        const db = ctx.firestore();
+        // Both have answered, on an INSTANT reveal — so the only thing that can
+        // still be holding the answers back is the agreement.
+        await setDoc(doc(db, 'couples', COUPLE, 'exchanges', GRENADE), {
+          id: GRENADE,
+          question: { questionId: 'starter-conflict-q27', grenadeId: 'G5' },
+          revealPolicy: { mode: 'instant' },
+          answeredBy: [ME, THEM],
+          revealedAt: null,
+        });
+        await setDoc(grenadeAnswer(db as TestDb, ME), { authorId: ME, text: 'mine', answeredAt: 1 });
+        await setDoc(grenadeAnswer(db as TestDb, THEM), { authorId: THEM, text: 'THE HARD ONE', answeredAt: 2 });
+      });
+    });
+
+    async function agreeAs(uid: string) {
+      await env.withSecurityRulesDisabled(async (ctx) => {
+        await setDoc(consentRef(ctx.firestore() as TestDb), { [uid]: 1 }, { merge: true });
+      });
+    }
+
+    it('withholds the answer even though an instant reveal would otherwise be due', async () => {
+      const db = env.authenticatedContext(ME).firestore();
+      await assertFails(getDoc(grenadeAnswer(db, THEM)));
+    });
+
+    it('is not satisfied by one of them agreeing', async () => {
+      await agreeAs(ME);
+      const db = env.authenticatedContext(ME).firestore();
+      await assertFails(getDoc(grenadeAnswer(db, THEM)));
+    });
+
+    it('releases the answer once both have agreed', async () => {
+      await agreeAs(ME);
+      await agreeAs(THEM);
+      const db = env.authenticatedContext(ME).firestore();
+      const snap = await assertSucceeds(getDoc(grenadeAnswer(db, THEM)));
+      expect(snap.data()?.text).toBe('THE HARD ONE');
+    });
+
+    it('refuses to mark it revealed before both have agreed', async () => {
+      const db = env.authenticatedContext(ME).firestore();
+      await assertFails(
+        updateDoc(doc(db, 'couples', COUPLE, 'exchanges', GRENADE), { revealedAt: 999 })
+      );
+    });
+
+    it('allows the reveal once both have agreed', async () => {
+      await agreeAs(ME);
+      await agreeAs(THEM);
+      const db = env.authenticatedContext(ME).firestore();
+      await assertSucceeds(
+        updateDoc(doc(db, 'couples', COUPLE, 'exchanges', GRENADE), { revealedAt: 999 })
+      );
+    });
+
+    it('lets you agree for yourself', async () => {
+      const db = env.authenticatedContext(ME).firestore();
+      await assertSucceeds(setDoc(consentRef(db), { [ME]: 1 }));
+    });
+
+    it('will not let you agree in your partner’s name', async () => {
+      const db = env.authenticatedContext(ME).firestore();
+      await assertFails(setDoc(consentRef(db), { [THEM]: 1 }));
+    });
+
+    // Otherwise an answer that became readable on the strength of an agreement
+    // could be made unreadable again afterwards.
+    it('will not let an agreement be withdrawn', async () => {
+      await agreeAs(ME);
+      await agreeAs(THEM);
+      const db = env.authenticatedContext(ME).firestore();
+      await assertFails(setDoc(consentRef(db), { [ME]: 1 }));
+      await assertFails(updateDoc(consentRef(db), { [ME]: deleteField() }));
+    });
+
+    it('shuts an outsider out of the agreement entirely', async () => {
+      const db = env.authenticatedContext(OUTSIDER).firestore();
+      await assertFails(getDoc(consentRef(db)));
+      await assertFails(setDoc(consentRef(db), { [OUTSIDER]: 1 }));
+    });
+  });
+});
 describe.skipIf(available)('firestore.rules (emulator not running)', () => {
   it('skips, and says how to run them', () => {
     // Visible in the report so a green run is never mistaken for these having passed.

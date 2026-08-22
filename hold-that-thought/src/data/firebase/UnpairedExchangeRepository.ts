@@ -1,6 +1,6 @@
 import type { Answer, Exchange } from '@/domain/types';
 
-import type { ExchangeRepository, PartnerService } from '../repositories';
+import type { ConsentState, ExchangeRepository, PartnerService } from '../repositories';
 
 // What the app talks to between signing in and pairing. There is genuinely
 // nothing to show yet — the shared history does not exist until two people are
@@ -37,6 +37,12 @@ export class UnpairedPartnerService implements PartnerService {
   releasePresence(): void {}
   subscribePresence(_id: string, cb: (present: boolean) => void): () => void {
     cb(false);
+    return () => {};
+  }
+  // There is nobody to agree with yet, so nobody has.
+  async recordConsent(): Promise<void> {}
+  subscribeConsent(_id: string, cb: (state: ConsentState) => void): () => void {
+    cb({ mine: false, theirs: false });
     return () => {};
   }
 }

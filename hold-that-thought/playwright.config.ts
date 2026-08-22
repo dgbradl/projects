@@ -14,6 +14,11 @@ export default defineConfig({
   },
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'], viewport: { width: 390, height: 844 } } }],
   webServer: {
+    // Pin the suite to the local AsyncStorage + mock-partner stack it is built
+    // to drive. Without this, a developer who has real Firebase credentials in
+    // .env.local boots the app onto the Firestore stack, where there is no
+    // simulated partner to answer and every flow test fails.
+    env: { ...process.env, EXPO_PUBLIC_FORCE_LOCAL_STACK: '1' },
     command: 'npx expo start --web --port 8081',
     url: 'http://localhost:8081',
     reuseExistingServer: true,

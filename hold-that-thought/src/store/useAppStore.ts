@@ -13,6 +13,7 @@ import type {
   CategoryId,
   Couple,
   Exchange,
+  Grenade,
   QuestionPack,
   RevealPolicy,
   User,
@@ -53,6 +54,8 @@ export interface AskInput {
   isCustom: boolean;
   /** Both prompts for a pair card; null for an ordinary one. */
   parts: string[] | null;
+  /** 'G1'…'G5' when this is a grenade; null otherwise. */
+  grenadeId: string | null;
   revealPolicy: RevealPolicy;
 }
 
@@ -77,6 +80,8 @@ interface AppState {
   packs: QuestionPack[];
   /** What the decks deal: packs with each pair folded into one card. */
   cards: Card[];
+  /** Framing for the heavy cards, looked up by the id an exchange snapshots. */
+  grenades: Grenade[];
   categories: Category[];
   settings: Settings;
   now: number;
@@ -152,6 +157,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   exchanges: [],
   packs: [],
   cards: [],
+  grenades: [],
   categories: [],
   settings: defaultSettings,
   now: Date.now(),
@@ -170,6 +176,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       settings: { ...defaultSettings, ...settings },
       packs,
       cards: toCards(packs, pairSequences, grenades),
+      grenades,
       categories,
       user,
       authStatus: user ? 'signed_in' : 'signed_out',
@@ -277,6 +284,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         text: input.text,
         isCustom: input.isCustom,
         parts: input.parts,
+        grenadeId: input.grenadeId,
       },
       revealPolicy: input.revealPolicy,
       status: 'asked',

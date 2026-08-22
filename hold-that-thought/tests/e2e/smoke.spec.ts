@@ -261,7 +261,7 @@ test('grenades stay out of the decks until they are switched on', async ({ page 
   await expect(page.getByText('1 of 39')).toBeVisible();
 });
 
-test('a grenade is framed before it opens and held quiet after', async ({ page }) => {
+test('a grenade needs both of you to agree, then is held quiet after', async ({ page }) => {
   // G5, addressed directly: an exchange in flight keeps its framing whether or
   // not the decks are dealing grenades today.
   await ready(page, '/ask?questionId=starter-conflict-q27');
@@ -279,21 +279,28 @@ test('a grenade is framed before it opens and held quiet after', async ({ page }
   await expect(page.getByText('One issue each, not a list of charges.', { exact: false })).toBeVisible();
   await page.screenshot({ path: `${SHOTS}/18-grenade-frame.png`, fullPage: true });
 
-  await page.getByTestId('grenade-ready').click();
-  await expect(page.getByTestId('open-cards')).toBeVisible();
+  // one agreement is not enough — the card stays shut and says so
+  await page.getByTestId('grenade-agree').click();
+  await expect(page.getByTestId('grenade-waiting')).toBeVisible();
+  await expect(page.getByTestId('open-cards')).toHaveCount(0);
+  await page.screenshot({ path: `${SHOTS}/19-grenade-waiting.png`, fullPage: true });
+
+  // once Alex agrees on their side, it opens
+  await expect(page.getByTestId('open-cards')).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId('grenade-frame')).toHaveCount(0);
   await page.getByTestId('open-cards').click();
 
   // the room stays quiet before anything asks either of you to respond
   await expect(page.getByTestId('revealed-cards')).toBeVisible();
   await expect(page.getByTestId('grenade-quiet')).toBeVisible();
   await expect(page.getByTestId('grenade-after')).toHaveCount(0);
-  await page.screenshot({ path: `${SHOTS}/19-grenade-quiet.png`, fullPage: true });
+  await page.screenshot({ path: `${SHOTS}/20-grenade-quiet.png`, fullPage: true });
 
   // then the listener script (2s here; 30s outside impatient mode)
   await expect(page.getByTestId('grenade-after')).toBeVisible({ timeout: 15_000 });
   await expect(page.getByText('Whoever is listening speaks first')).toBeVisible();
   await expect(page.getByTestId('after-deep')).toBeVisible(); // still a Deep card
-  await page.screenshot({ path: `${SHOTS}/20-grenade-after.png`, fullPage: true });
+  await page.screenshot({ path: `${SHOTS}/21-grenade-after.png`, fullPage: true });
 });
 
 test('custom question with scheduled reveal shows sealed countdown', async ({ page }) => {

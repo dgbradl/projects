@@ -71,6 +71,23 @@ service cloud.firestore {
              < get(/databases/$(database)/documents/inviteCodes/$(code)).data.expiresAt;
     }
 
+    // Both members have agreed to open a grenade. Consent is a document per
+    // exchange with a field per member, so "both agreed" is a fact the SERVER
+    // can check — which is the only reason the agreement is a gate rather than
+    // a screen the client could skip.
+    function bothConsented(coupleId, exchangeId) {
+      return exists(/databases/$(database)/documents/couples/$(coupleId)/consents/$(exchangeId))
+        && get(/databases/$(database)/documents/couples/$(coupleId)/consents/$(exchangeId))
+             .data.keys().hasAll(couple(coupleId).memberIds);
+    }
+
+    // Read through defaults at both levels: exchanges written before grenades
+    // existed have no grenadeId, and nothing should start failing because of it.
+    function consentSatisfied(coupleId, exchangeId, e) {
+      return e.get('question', {}).get('grenadeId', null) == null
+        || bothConsented(coupleId, exchangeId);
+    }
+
     match /couples/{coupleId}/exchanges/{exchangeId} {
       allow read: if isMember(coupleId);
       allow create: if isMember(coupleId);
@@ -80,10 +97,12 @@ service cloud.firestore {
       // revealed is not: it unlocks the other person's text, so it is allowed
       // only once BOTH have actually answered. That stops the obvious attack —
       // reveal early, read their answer, then write your own.
+      // A grenade adds one more condition: both of you said yes to opening it.
       allow update: if isMember(coupleId) && (
         request.resource.data.revealedAt == resource.data.revealedAt
         || (resource.data.answeredBy.size() == 2
-            && request.resource.data.revealedAt is number)
+            && request.resource.data.revealedAt is number
+            && consentSatisfied(coupleId, exchangeId, resource.data))
       );
 
       // The heart of it. Your own answer is always yours to read. Theirs opens
@@ -94,14 +113,19 @@ service cloud.firestore {
             /databases/$(database)/documents/couples/$(coupleId)/exchanges/$(exchangeId)
           ).data;
         }
+        // Note the consent check wraps the WHOLE condition, including the
+        // instant and scheduled paths. Guarding only the revealedAt branch
+        // would leave an instant-reveal grenade readable the moment both
+        // answered, and the agreement would gate nothing at all.
         function revealed() {
           let e = exchange();
-          return e.revealedAt != null
-            || (e.answeredBy.size() == 2 && (
-                  e.revealPolicy.mode == 'instant'
-                  || (e.revealPolicy.mode == 'scheduled'
-                      && request.time.toMillis() >= e.revealPolicy.revealAt)
-               ));
+          return consentSatisfied(coupleId, exchangeId, e)
+            && (e.revealedAt != null
+                || (e.answeredBy.size() == 2 && (
+                      e.revealPolicy.mode == 'instant'
+                      || (e.revealPolicy.mode == 'scheduled'
+                          && request.time.toMillis() >= e.revealPolicy.revealAt)
+                   )));
         }
 
         allow read: if isMember(coupleId) && (authorId == uid() || revealed());
@@ -110,6 +134,20 @@ service cloud.firestore {
         // after seeing what your partner said.
         allow update, delete: if false;
       }
+    }
+
+    // Agreeing to open a grenade. Like presence, you may only write your own
+    // field — but unlike presence, nothing here may ever be removed. If a
+    // consent could be withdrawn, answers that became readable on the strength
+    // of it would silently become unreadable again.
+    match /couples/{coupleId}/consents/{exchangeId} {
+      allow read: if isMember(coupleId);
+      allow create: if isMember(coupleId)
+                    && request.resource.data.keys().hasOnly([uid()]);
+      allow update: if isMember(coupleId)
+                    && request.resource.data.diff(resource.data).affectedKeys().hasOnly([uid()])
+                    && request.resource.data.keys().hasAll(resource.data.keys());
+      allow delete: if false;
     }
 
     // Presence for the "open together" reveal: a heartbeat each partner writes

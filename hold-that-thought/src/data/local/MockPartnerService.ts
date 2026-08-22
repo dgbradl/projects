@@ -5,11 +5,12 @@ import type { Exchange } from '@/domain/types';
 import { PARTNER } from '@/domain/types';
 
 import { pickPartnerAnswer } from '../seed';
-import type { PartnerService } from '../repositories';
+import type { ConsentState, PartnerService } from '../repositories';
 import type { LocalExchangeRepository } from './LocalExchangeRepository';
 import { getJSON, setJSON, type KeyValueStore } from './storage';
 
 const PENDING_KEY = 'htt:pendingPartnerAnswers';
+const CONSENT_KEY = 'htt:grenadeConsents';
 
 interface PendingAnswer {
   exchangeId: string;
@@ -28,6 +29,8 @@ export class MockPartnerService implements PartnerService {
   private presence = new Map<string, boolean>();
   private presenceSubs = new Map<string, Set<(present: boolean) => void>>();
   private presenceTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  private consentSubs = new Map<string, Set<(state: ConsentState) => void>>();
+  private consentTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
   constructor(
     private kv: KeyValueStore,
@@ -47,6 +50,8 @@ export class MockPartnerService implements PartnerService {
     this.interval = null;
     for (const t of this.presenceTimers.values()) clearTimeout(t);
     this.presenceTimers.clear();
+    for (const t of this.consentTimers.values()) clearTimeout(t);
+    this.consentTimers.clear();
   }
 
   // Alex "receives" the question and will answer after a delay.
@@ -146,6 +151,56 @@ export class MockPartnerService implements PartnerService {
 
   private emitPresence(exchangeId: string, present: boolean): void {
     for (const cb of this.presenceSubs.get(exchangeId) ?? []) cb(present);
+  }
+
+  // --- grenade consent simulation ---
+  //
+  // Persisted, unlike presence: agreeing is not a heartbeat, and it has to
+  // survive a reload the way the real Firestore document does. Alex agrees a
+  // beat after you do — which is the honest limit of a simulated partner. On
+  // the real path this is two people on two devices, and the security rules,
+  // not this class, are what make the gate hold.
+
+  async recordConsent(exchangeId: string): Promise<void> {
+    const all = await this.consents();
+    if (!all[exchangeId]?.mine) {
+      await setJSON(this.kv, CONSENT_KEY, { ...all, [exchangeId]: { mine: true, theirs: false } });
+    }
+    const delay = this.isImpatient() ? 600 : 2_000 + Math.random() * 2_000;
+    const timer = setTimeout(() => {
+      this.consentTimers.delete(exchangeId);
+      void this.agreeAsPartner(exchangeId);
+    }, delay);
+    this.consentTimers.set(exchangeId, timer);
+    this.emitConsent(exchangeId, { mine: true, theirs: false });
+  }
+
+  subscribeConsent(exchangeId: string, cb: (state: ConsentState) => void): () => void {
+    let subs = this.consentSubs.get(exchangeId);
+    if (!subs) {
+      subs = new Set();
+      this.consentSubs.set(exchangeId, subs);
+    }
+    subs.add(cb);
+    void this.consents().then((all) => cb(all[exchangeId] ?? { mine: false, theirs: false }));
+    return () => {
+      subs.delete(cb);
+    };
+  }
+
+  private async agreeAsPartner(exchangeId: string): Promise<void> {
+    const all = await this.consents();
+    const state: ConsentState = { mine: all[exchangeId]?.mine ?? false, theirs: true };
+    await setJSON(this.kv, CONSENT_KEY, { ...all, [exchangeId]: state });
+    this.emitConsent(exchangeId, state);
+  }
+
+  private emitConsent(exchangeId: string, state: ConsentState): void {
+    for (const cb of this.consentSubs.get(exchangeId) ?? []) cb(state);
+  }
+
+  private consents(): Promise<Record<string, ConsentState>> {
+    return getJSON<Record<string, ConsentState>>(this.kv, CONSENT_KEY, {});
   }
 
   private pending(): Promise<PendingAnswer[]> {

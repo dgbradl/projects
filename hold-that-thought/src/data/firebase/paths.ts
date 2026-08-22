@@ -8,6 +8,7 @@ import { type Firestore, collection, doc } from 'firebase/firestore';
 //   couples/{coupleId}/exchanges/{id}               → exchange, WITHOUT answer text
 //   couples/{coupleId}/exchanges/{id}/answers/{uid} → { text, answeredAt }
 //   couples/{coupleId}/presence/{exchangeId}        → { [uid]: heartbeatMs }
+//   couples/{coupleId}/consents/{exchangeId}        → { [uid]: agreedAtMs }
 //   inviteCodes/{CODE}                              → { coupleId, expiresAt }
 
 export const userDoc = (db: Firestore, uid: string) => doc(db, 'users', uid);
@@ -30,3 +31,12 @@ export const answerDoc = (db: Firestore, coupleId: string, exchangeId: string, u
 
 export const presenceDoc = (db: Firestore, coupleId: string, exchangeId: string) =>
   doc(db, 'couples', coupleId, 'presence', exchangeId);
+
+/**
+ * Who has agreed to open a grenade. Unlike presence — a heartbeat that means "I
+ * am holding the button right now" — consent is durable: you agreed, and it
+ * stays agreed if you put the phone down. The rules require both members here
+ * before the reveal is allowed, so this is a gate, not a courtesy.
+ */
+export const consentDoc = (db: Firestore, coupleId: string, exchangeId: string) =>
+  doc(db, 'couples', coupleId, 'consents', exchangeId);

@@ -30,6 +30,7 @@ export default function RevealScreen() {
   const reveal = useAppStore((s) => s.reveal);
   const cards = useAppStore((s) => s.cards);
   const impatient = useAppStore((s) => s.settings.impatientMode);
+  const grenadeBank = useAppStore((s) => s.grenades);
   const myId = useAppStore((s) => s.myId);
   const partnerId = useAppStore((s) => s.partnerId);
 
@@ -40,8 +41,8 @@ export default function RevealScreen() {
   const [partnerPresent, setPartnerPresent] = useState(false);
   const [offerDismissed, setOfferDismissed] = useState(false);
   // A grenade is framed before it opens and held quiet afterwards.
-  const [framed, setFramed] = useState(false);
   const [heldLongEnough, setHeldLongEnough] = useState(false);
+  const [consent, setConsent] = useState({ mine: false, theirs: false });
 
   // A Deep card earns a gentler exit than "Next Question". Intensity is not
   // snapshotted on the exchange, so it is looked up by card id — which is
@@ -52,9 +53,12 @@ export default function RevealScreen() {
     return questionId ? findCard(cards, questionId) : undefined;
   }, [cards, exchange?.question.questionId]);
   const isDeep = card?.intensity === 3;
-  // findCard, not drawable(): a grenade already in flight keeps its framing
-  // whether or not the couple has grenades switched on today.
-  const grenade = card?.grenade ?? null;
+  // Resolved from the id the exchange snapshotted, so a card that is later
+  // retired — or that the couple has since switched grenades off for — keeps
+  // the framing it was opened with. findCard is the fallback for exchanges
+  // created before the id was snapshotted.
+  const grenadeId = exchange?.question.grenadeId ?? null;
+  const grenade = grenadeBank.find((g) => g.id === grenadeId) ?? card?.grenade ?? null;
 
   const status = exchange ? statusOf(exchange, now) : null;
   const simultaneous = exchange?.revealPolicy.mode === 'simultaneous';
@@ -72,6 +76,15 @@ export default function RevealScreen() {
       partner.releasePresence(exchangeId);
     };
   }, [exchangeId, simultaneous, alreadyRevealed]);
+
+  // Both of you have to agree before this one opens. Subscribed the same way
+  // presence is, and for the same reason: the other half of this is happening
+  // on another device.
+  const needsConsent = grenade !== null && !alreadyRevealed;
+  useEffect(() => {
+    if (!exchangeId || !needsConsent) return;
+    return getRepos().partner.subscribeConsent(exchangeId, setConsent);
+  }, [exchangeId, needsConsent]);
 
   // The quiet after a grenade opens, before anything asks you to respond.
   // Impatient mode shortens it for the same reason it hurries the partner:
@@ -112,6 +125,14 @@ export default function RevealScreen() {
 
   const parts = questionParts(exchange);
   const isPairCard = parts.length > 1;
+  // One agreement is not enough, and this is only the client's view of it —
+  // the security rules refuse the reveal until both are on the server.
+  const bothAgreed = consent.mine && consent.theirs;
+
+  async function agree() {
+    if (!exchange) return;
+    await getRepos().partner.recordConsent(exchange.id);
+  }
 
   async function open() {
     if (!exchange) return;
@@ -124,7 +145,7 @@ export default function RevealScreen() {
     <PaperScreen edges={['left', 'right', 'bottom']} tone="sage">
       <Stack.Screen options={{ headerStyle: { backgroundColor: colors.sage }, title: '' }} />
       <ScrollView contentContainerStyle={styles.scroll} testID="reveal-screen">
-        {grenade && !framed && !showFlipped ? (
+        {grenade && !bothAgreed && !showFlipped ? (
           <View style={styles.ritual} testID="grenade-frame">
             <View style={styles.headingRow}>
               <Sparkle size={13} color="rgba(38,34,29,0.5)" />
@@ -134,14 +155,27 @@ export default function RevealScreen() {
             <Text style={[type.body, styles.subhead]}>“{exchange.question.text}”</Text>
             <Text style={[type.body, styles.frameCopy]}>{grenade.frame}</Text>
             <Text style={[type.body, styles.frameCopy]}>{grenade.beforeReveal}</Text>
-            <InkButton label="We’re ready" onPress={() => setFramed(true)} testID="grenade-ready" />
+
+            {consent.mine ? (
+              <View style={styles.waiting} testID="grenade-waiting">
+                <Text style={[type.body, styles.frameCopy]}>
+                  You agreed. Waiting for {partnerName} to agree on their side.
+                </Text>
+                <Text style={[type.small, styles.quiet]}>
+                  Nothing opens until they do — not on your phone, and not on theirs.
+                </Text>
+              </View>
+            ) : (
+              <InkButton label="I agree" onPress={() => void agree()} testID="grenade-agree" />
+            )}
+
             <Pressable onPress={() => router.dismissTo('/')} testID="grenade-not-yet">
               <Text style={[type.button, styles.nextLink]}>Not tonight</Text>
             </Pressable>
           </View>
         ) : null}
 
-        {status === 'locked' && simultaneous && !showFlipped && (!grenade || framed) ? (
+        {status === 'locked' && simultaneous && !showFlipped && (!grenade || bothAgreed) ? (
           <View style={styles.ritual} testID="hold-ritual">
             <View style={styles.headingRow}>
               <Sparkle size={13} color="rgba(38,34,29,0.5)" />
@@ -160,7 +194,7 @@ export default function RevealScreen() {
           </View>
         ) : null}
 
-        {status === 'revealable' && !showFlipped && (!grenade || framed) ? (
+        {status === 'revealable' && !showFlipped && (!grenade || bothAgreed) ? (
           <View style={styles.ritual}>
             <View style={styles.headingRow}>
               <Sparkle size={13} color="rgba(38,34,29,0.5)" />
@@ -353,4 +387,5 @@ const styles = StyleSheet.create({
   after: { gap: spacing.md, marginTop: spacing.sm },
   afterTitle: { color: colors.inkSoft, textAlign: 'center' },
   quiet: { color: colors.inkSoft, textAlign: 'center', fontStyle: 'italic' },
+  waiting: { gap: spacing.sm },
 });

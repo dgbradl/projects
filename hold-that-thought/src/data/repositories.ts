@@ -25,6 +25,12 @@ export interface PackRepository {
 // Simulates the other half of the couple. In the Firebase milestone this
 // interface disappears: the real partner answers via their own device, and
 // presence comes from a realtime channel.
+/** Who has agreed to open a grenade. Both must, before it can be revealed. */
+export interface ConsentState {
+  mine: boolean;
+  theirs: boolean;
+}
+
 export interface PartnerService {
   start(): void;
   stop(): void;
@@ -32,6 +38,15 @@ export interface PartnerService {
   requestPresence(exchangeId: string): void;
   releasePresence(exchangeId: string): void;
   subscribePresence(exchangeId: string, cb: (present: boolean) => void): () => void;
+
+  /**
+   * Agree, on this device, to open a grenade. Durable and one-way: unlike
+   * presence, which means "I am holding the button right now", consent survives
+   * putting the phone down. The security rules require both members to have
+   * agreed before the reveal is allowed, so this is a gate and not a courtesy.
+   */
+  recordConsent(exchangeId: string): Promise<void>;
+  subscribeConsent(exchangeId: string, cb: (state: ConsentState) => void): () => void;
 
   // Simulation-only affordances. A real partner answers on their own device and
   // Firestore pushes the result, so there is nothing to commit on foreground and

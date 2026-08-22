@@ -91,6 +91,10 @@ export interface Exchange {
     // reality — answered and sealed together, revealed side by side. `text`
     // mirrors parts[0]. Read it through questionParts(); null when single-part.
     parts?: string[] | null;
+    // 'G1'…'G5' when this is a grenade. Snapshotted rather than looked up
+    // because the SECURITY RULES read it: it is what tells the server that this
+    // exchange may not be revealed until both members have agreed to open it.
+    grenadeId?: string | null;
   };
   revealPolicy: RevealPolicy;
   // Persisted as a query cache; the truth is always statusOf() in exchangeMachine.

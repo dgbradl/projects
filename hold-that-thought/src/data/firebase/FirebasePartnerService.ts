@@ -3,8 +3,8 @@ import { type Firestore, deleteField, onSnapshot, setDoc, updateDoc } from 'fire
 import { type Clock, systemClock } from '@/domain/clock';
 import type { Exchange } from '@/domain/types';
 
-import type { PartnerService } from '../repositories';
-import { presenceDoc } from './paths';
+import type { ConsentState, PartnerService } from '../repositories';
+import { consentDoc, presenceDoc } from './paths';
 
 // How often we tell the other device we are still holding, and how stale a
 // heartbeat may be before we stop believing it. Firestore has no onDisconnect,
@@ -79,5 +79,32 @@ export class FirebasePartnerService implements PartnerService {
       clearInterval(ticker);
       unsub();
     };
+  }
+
+  // Consent is a write of your own field, like a heartbeat — but it is not one:
+  // no freshness window, no release. You agreed, and that stands.
+  async recordConsent(exchangeId: string): Promise<void> {
+    await setDoc(
+      consentDoc(this.db, this.coupleId, exchangeId),
+      { [this.myId]: this.clock.now() },
+      { merge: true }
+    );
+  }
+
+  subscribeConsent(exchangeId: string, cb: (state: ConsentState) => void): () => void {
+    return onSnapshot(
+      consentDoc(this.db, this.coupleId, exchangeId),
+      (snap) => {
+        const them = this.partnerId();
+        const data = snap.data();
+        cb({
+          mine: data?.[this.myId] !== undefined,
+          theirs: them !== null && data?.[them] !== undefined,
+        });
+      },
+      // A read failure is not consent. Failing closed costs a retry; failing
+      // open would open the card.
+      () => cb({ mine: false, theirs: false })
+    );
   }
 }
