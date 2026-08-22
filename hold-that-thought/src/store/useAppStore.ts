@@ -12,9 +12,11 @@ const SETTINGS_KEY = 'htt:settings';
 export interface Settings {
   partnerName: string;
   impatientMode: boolean;
+  // has the first-launch welcome screen been dismissed?
+  welcomed: boolean;
 }
 
-const defaultSettings: Settings = { partnerName: 'Alex', impatientMode: false };
+const defaultSettings: Settings = { partnerName: 'Alex', impatientMode: false, welcomed: false };
 
 // Wired once at module level; screens get everything through the store, and the
 // reveal screen reaches the partner service for presence via getRepos().
@@ -47,6 +49,7 @@ interface AppState {
   resetAll(): Promise<void>;
   setPartnerName(name: string): Promise<void>;
   setImpatientMode(on: boolean): Promise<void>;
+  setWelcomed(on: boolean): Promise<void>;
 }
 
 let initialized = false;
@@ -128,6 +131,12 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   async setImpatientMode(on) {
     const settings = { ...get().settings, impatientMode: on };
+    set({ settings });
+    await setJSON(asyncStorageKV, SETTINGS_KEY, settings);
+  },
+
+  async setWelcomed(on) {
+    const settings = { ...get().settings, welcomed: on };
     set({ settings });
     await setJSON(asyncStorageKV, SETTINGS_KEY, settings);
   },

@@ -18,11 +18,26 @@ test.beforeEach(async ({ page }) => {
       // Impatient mode is pre-set so the mock partner answers in seconds.
       if (!window.sessionStorage.getItem('e2e-init')) {
         window.localStorage.clear();
-        window.localStorage.setItem('htt:settings', JSON.stringify({ partnerName: 'Alex', impatientMode: true }));
+        window.localStorage.setItem(
+          'htt:settings',
+          JSON.stringify({ partnerName: 'Alex', impatientMode: true, welcomed: true })
+        );
         window.sessionStorage.setItem('e2e-init', '1');
       }
     } catch {}
   });
+});
+
+test('first launch shows the welcome title card', async ({ page }) => {
+  await ready(page);
+  // simulate a true first launch: drop the settings the init script preseeded
+  await page.evaluate(() => window.localStorage.removeItem('htt:settings'));
+  await page.reload();
+  await page.getByTestId('app-ready').waitFor({ timeout: 30_000 });
+  await expect(page.getByTestId('welcome-screen')).toBeVisible();
+  await page.screenshot({ path: `${SHOTS}/00-welcome.png`, fullPage: true });
+  await page.getByTestId('create-account').click();
+  await expect(page.getByTestId('home-screen')).toBeVisible();
 });
 
 test('home renders the lovebirds dashboard', async ({ page }) => {

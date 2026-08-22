@@ -49,6 +49,7 @@ export default function RootLayout() {
             contentStyle: { backgroundColor: colors.cream },
           }}>
           <Stack.Screen name="index" options={{ headerShown: false }} />
+          <Stack.Screen name="welcome" options={{ headerShown: false }} />
           <Stack.Screen name="browse/index" options={{ headerShown: false }} />
           <Stack.Screen name="browse/[categoryId]" options={{ title: 'DRAW A CARD' }} />
           <Stack.Screen name="ask" options={{ title: 'POSE A QUESTION', presentation: 'modal' }} />

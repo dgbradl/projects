@@ -1,4 +1,4 @@
-import { router } from 'expo-router';
+import { Redirect, router } from 'expo-router';
 import { useMemo } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
@@ -54,6 +54,7 @@ function StatusRow({ title, subtitle, count, bg, badgeBg, badgeColor, onPress, t
 export default function HomeScreen() {
   const exchanges = useAppStore((s) => s.exchanges);
   const partnerName = useAppStore((s) => s.settings.partnerName);
+  const welcomed = useAppStore((s) => s.settings.welcomed);
   const now = useAppStore((s) => s.now);
 
   const counts = useMemo(() => {
@@ -64,6 +65,11 @@ export default function HomeScreen() {
       revealed: kinds.filter((k) => k === 'revealed').length,
     };
   }, [exchanges, now]);
+
+  // first launch: show the title card before the app
+  if (!welcomed) {
+    return <Redirect href="/welcome" />;
+  }
 
   return (
     <PaperScreen edges={['top', 'left', 'right', 'bottom']}>
