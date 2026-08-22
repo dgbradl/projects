@@ -11,7 +11,7 @@ import { CardBack, PlayingCard } from '@/components/PlayingCard';
 import { RevealHoldButton } from '@/components/RevealHoldButton';
 import { findCard } from '@/domain/cards';
 import { answerParts, questionParts, statusOf } from '@/domain/exchangeMachine';
-import type { Answer } from '@/domain/types';
+import type { Answer, Grenade } from '@/domain/types';
 import { getRepos, useAppStore } from '@/store/useAppStore';
 import { colors, spacing, type } from '@/theme/tokens';
 
@@ -29,6 +29,7 @@ export default function RevealScreen() {
   const now = useAppStore((s) => s.now);
   const reveal = useAppStore((s) => s.reveal);
   const cards = useAppStore((s) => s.cards);
+  const impatient = useAppStore((s) => s.settings.impatientMode);
   const myId = useAppStore((s) => s.myId);
   const partnerId = useAppStore((s) => s.partnerId);
 
@@ -38,16 +39,22 @@ export default function RevealScreen() {
   const [opened, setOpened] = useState(false);
   const [partnerPresent, setPartnerPresent] = useState(false);
   const [offerDismissed, setOfferDismissed] = useState(false);
+  // A grenade is framed before it opens and held quiet afterwards.
+  const [framed, setFramed] = useState(false);
+  const [heldLongEnough, setHeldLongEnough] = useState(false);
 
   // A Deep card earns a gentler exit than "Next Question". Intensity is not
   // snapshotted on the exchange, so it is looked up by card id — which is
   // stable content, not a position. Custom questions have no intensity, and a
   // retired question resolves to nothing; both fall back to the plain footer.
-  const isDeep = useMemo(() => {
+  const card = useMemo(() => {
     const questionId = exchange?.question.questionId;
-    if (!questionId) return false;
-    return findCard(cards, questionId)?.intensity === 3;
+    return questionId ? findCard(cards, questionId) : undefined;
   }, [cards, exchange?.question.questionId]);
+  const isDeep = card?.intensity === 3;
+  // findCard, not drawable(): a grenade already in flight keeps its framing
+  // whether or not the couple has grenades switched on today.
+  const grenade = card?.grenade ?? null;
 
   const status = exchange ? statusOf(exchange, now) : null;
   const simultaneous = exchange?.revealPolicy.mode === 'simultaneous';
@@ -65,6 +72,17 @@ export default function RevealScreen() {
       partner.releasePresence(exchangeId);
     };
   }, [exchangeId, simultaneous, alreadyRevealed]);
+
+  // The quiet after a grenade opens, before anything asks you to respond.
+  // Impatient mode shortens it for the same reason it hurries the partner:
+  // nobody can sit through this thirty times while working on the screen.
+  const quietMs = impatient ? 2_000 : 30_000;
+  const opening = opened && grenade !== null && !wasRevealedAtMount;
+  useEffect(() => {
+    if (!opening) return;
+    const t = setTimeout(() => setHeldLongEnough(true), quietMs);
+    return () => clearTimeout(t);
+  }, [opening, quietMs]);
 
   if (!exchange) {
     return (
@@ -106,7 +124,24 @@ export default function RevealScreen() {
     <PaperScreen edges={['left', 'right', 'bottom']} tone="sage">
       <Stack.Screen options={{ headerStyle: { backgroundColor: colors.sage }, title: '' }} />
       <ScrollView contentContainerStyle={styles.scroll} testID="reveal-screen">
-        {status === 'locked' && simultaneous && !showFlipped ? (
+        {grenade && !framed && !showFlipped ? (
+          <View style={styles.ritual} testID="grenade-frame">
+            <View style={styles.headingRow}>
+              <Sparkle size={13} color="rgba(38,34,29,0.5)" />
+              <Text style={[type.script, styles.heading]}>Before you open this</Text>
+              <Sparkle size={13} color="rgba(38,34,29,0.5)" />
+            </View>
+            <Text style={[type.body, styles.subhead]}>“{exchange.question.text}”</Text>
+            <Text style={[type.body, styles.frameCopy]}>{grenade.frame}</Text>
+            <Text style={[type.body, styles.frameCopy]}>{grenade.beforeReveal}</Text>
+            <InkButton label="We’re ready" onPress={() => setFramed(true)} testID="grenade-ready" />
+            <Pressable onPress={() => router.dismissTo('/')} testID="grenade-not-yet">
+              <Text style={[type.button, styles.nextLink]}>Not tonight</Text>
+            </Pressable>
+          </View>
+        ) : null}
+
+        {status === 'locked' && simultaneous && !showFlipped && (!grenade || framed) ? (
           <View style={styles.ritual} testID="hold-ritual">
             <View style={styles.headingRow}>
               <Sparkle size={13} color="rgba(38,34,29,0.5)" />
@@ -125,7 +160,7 @@ export default function RevealScreen() {
           </View>
         ) : null}
 
-        {status === 'revealable' && !showFlipped ? (
+        {status === 'revealable' && !showFlipped && (!grenade || framed) ? (
           <View style={styles.ritual}>
             <View style={styles.headingRow}>
               <Sparkle size={13} color="rgba(38,34,29,0.5)" />
@@ -206,6 +241,10 @@ export default function RevealScreen() {
               }
             />
 
+            {grenade ? (
+              <GrenadeAfter grenade={grenade} ready={heldLongEnough || wasRevealedAtMount} />
+            ) : null}
+
             {isDeep && !offerDismissed ? (
               <View style={styles.afterDeep} testID="after-deep">
                 <Text style={[type.script, styles.heading]}>No rush</Text>
@@ -250,6 +289,30 @@ export default function RevealScreen() {
 
 // A pass is an answer, so it gets the same slot — just said plainly rather than
 // rendered as empty handwriting.
+// The listener speaks first, and only after the room has been quiet a while.
+function GrenadeAfter({ grenade, ready }: { grenade: Grenade; ready: boolean }) {
+  if (!ready) {
+    return (
+      <Text style={[type.small, styles.quiet]} testID="grenade-quiet">
+        Take a minute with this before either of you says anything.
+      </Text>
+    );
+  }
+  return (
+    <View style={styles.after} testID="grenade-after">
+      <Text style={[type.label, styles.afterTitle]}>Whoever is listening speaks first</Text>
+      {grenade.listenerScript.map((line) => (
+        <Text key={line} style={[type.body, styles.frameCopy]}>
+          {line}
+        </Text>
+      ))}
+      <View style={styles.divider} />
+      <Text style={[type.body, styles.frameCopy]}>{grenade.afterReveal}</Text>
+      <Text style={[type.small, styles.quiet]}>{grenade.pause}</Text>
+    </View>
+  );
+}
+
 function AnswerBody({
   answer,
   part = 0,
@@ -286,4 +349,8 @@ const styles = StyleSheet.create({
   passed: { color: colors.inkSoft, textAlign: 'center', fontStyle: 'italic' },
   afterDeep: { gap: spacing.md, marginTop: spacing.sm },
   noScore: { color: colors.inkSoft, textAlign: 'center', fontStyle: 'italic', marginTop: spacing.md },
+  frameCopy: { color: colors.ink, textAlign: 'center', opacity: 0.85 },
+  after: { gap: spacing.md, marginTop: spacing.sm },
+  afterTitle: { color: colors.inkSoft, textAlign: 'center' },
+  quiet: { color: colors.inkSoft, textAlign: 'center', fontStyle: 'italic' },
 });

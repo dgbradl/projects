@@ -6,23 +6,30 @@ import { BottomBar } from '@/components/BottomBar';
 import { CategoryIcon, Dice, Sparkle } from '@/components/Icons';
 import { categoryColor } from '@/components/CategoryChip';
 import { PaperScreen } from '@/components/PaperScreen';
-import { cardsIn } from '@/domain/cards';
+import { cardsIn, drawable, type Card } from '@/domain/cards';
 import type { CategoryId } from '@/domain/types';
 import { useAppStore } from '@/store/useAppStore';
 import { colors, radii, spacing, type } from '@/theme/tokens';
 
+function drawOne(cards: Card[]): Card | null {
+  if (cards.length === 0) return null;
+  return cards[Math.floor(Math.random() * cards.length)];
+}
+
 export default function BrowseScreen() {
   const categories = useAppStore((s) => s.categories);
-  const cards = useAppStore((s) => s.cards);
+  const allCards = useAppStore((s) => s.cards);
+  const grenadesEnabled = useAppStore((s) => s.settings.grenadesEnabled);
+  const cards = drawable(allCards, grenadesEnabled);
   const [filter, setFilter] = useState<CategoryId | 'all'>('all');
 
   const shown = filter === 'all' ? categories : categories.filter((c) => c.id === filter);
 
-  // Draws from cards, not questions: half a pair must never be dealt alone.
+  // Draws from what the deck may deal: never half a pair, never an unasked-for
+  // grenade.
   function surpriseMe() {
-    if (cards.length === 0) return;
-    const card = cards[Math.floor(Math.random() * cards.length)];
-    router.push({ pathname: '/ask', params: { questionId: card.id } });
+    const card = drawOne(cards);
+    if (card) router.push({ pathname: '/ask', params: { questionId: card.id } });
   }
 
   return (

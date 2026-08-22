@@ -4,7 +4,7 @@ import { type Repositories, bindCouple, createFirebaseRepositories, createLocalR
 import { asyncStorageKV } from '@/data/local/asyncStorageKV';
 import { getJSON, setJSON } from '@/data/local/storage';
 import { toCards, type Card } from '@/domain/cards';
-import { pairSequences } from '@/data/seed';
+import { grenades, pairSequences } from '@/data/seed';
 import { newId } from '@/domain/ids';
 import { SignInCancelledError } from '@/data/repositories';
 import type {
@@ -28,9 +28,11 @@ function errorMessage(err: unknown): string {
 export interface Settings {
   partnerName: string;
   impatientMode: boolean;
+  /** Off until the couple asks for grenade cards. See drawable() in cards.ts. */
+  grenadesEnabled: boolean;
 }
 
-const defaultSettings: Settings = { partnerName: 'Alex', impatientMode: false };
+const defaultSettings: Settings = { partnerName: 'Alex', impatientMode: false, grenadesEnabled: false };
 
 // Which stack we run on is decided by configuration (see shouldUseFirebase).
 // `repos` is mutable because the exchange stack cannot exist until we know which
@@ -94,6 +96,7 @@ interface AppState {
   resetAll(): Promise<void>;
   setPartnerName(name: string): Promise<void>;
   setImpatientMode(on: boolean): Promise<void>;
+  setGrenadesEnabled(on: boolean): Promise<void>;
 }
 
 let unsubCouple: (() => void) | null = null;
@@ -166,7 +169,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     set({
       settings: { ...defaultSettings, ...settings },
       packs,
-      cards: toCards(packs, pairSequences),
+      cards: toCards(packs, pairSequences, grenades),
       categories,
       user,
       authStatus: user ? 'signed_in' : 'signed_out',
@@ -325,6 +328,12 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   async setImpatientMode(on) {
     const settings = { ...get().settings, impatientMode: on };
+    set({ settings });
+    await setJSON(asyncStorageKV, SETTINGS_KEY, settings);
+  },
+
+  async setGrenadesEnabled(on) {
+    const settings = { ...get().settings, grenadesEnabled: on };
     set({ settings });
     await setJSON(asyncStorageKV, SETTINGS_KEY, settings);
   },

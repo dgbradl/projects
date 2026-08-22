@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
-import { pairSequences, seedPacks } from '@/data/seed';
-import { cardsIn, findCard, toCards } from '@/domain/cards';
+import { grenades, pairSequences, seedPacks } from '@/data/seed';
+import { cardsIn, drawable, findCard, toCards } from '@/domain/cards';
 import type { PairSequence, QuestionPack } from '@/domain/types';
 
-const cards = toCards(seedPacks, pairSequences);
+const cards = toCards(seedPacks, pairSequences, grenades);
 
 function pack(id: string, texts: string[]): QuestionPack {
   return {
@@ -80,5 +80,35 @@ describe('toCards', () => {
       const intensities = deck.map((c) => c.intensity);
       expect(intensities).toEqual([...intensities].sort());
     }
+  });
+});
+
+describe('drawable', () => {
+  it('keeps every grenade out of a deal by default', () => {
+    const dealt = drawable(cards, false);
+    expect(dealt.some((c) => c.grenade !== null)).toBe(false);
+    expect(dealt).toHaveLength(cards.length - grenades.length);
+  });
+
+  it('deals them once the couple has asked for them', () => {
+    const dealt = drawable(cards, true);
+    expect(dealt).toHaveLength(cards.length);
+    expect(dealt.filter((c) => c.grenade !== null)).toHaveLength(grenades.length);
+  });
+
+  // Gating governs dealing, not lookup: an exchange already in flight has to
+  // keep resolving its card — that is where its framing comes from.
+  it('still resolves a grenade by id while they are switched off', () => {
+    for (const g of grenades) {
+      const card = findCard(cards, g.questionId);
+      expect(card?.grenade?.id, g.id).toBe(g.id);
+    }
+  });
+
+  it('leaves the rest of a deck intact', () => {
+    const conflict = cardsIn(cards, 'conflict');
+    const dealt = drawable(conflict, false);
+    expect(dealt.length).toBe(conflict.length - 1); // G5 lives in this deck
+    expect(dealt.every((c) => c.grenade === null)).toBe(true);
   });
 });

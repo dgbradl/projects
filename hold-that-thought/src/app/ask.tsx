@@ -103,6 +103,16 @@ export default function AskScreen() {
           )}
         </PlayingCard>
 
+        {preset?.grenade ? (
+          <View style={styles.heavy} testID="grenade-notice">
+            <Text style={[type.label, styles.heavyTitle]}>A heavy card</Text>
+            <Text style={[type.small, styles.heavyCopy]}>
+              You’ll both get a moment to prepare before this one opens, and either of you can
+              pass — before answering or after.
+            </Text>
+          </View>
+        ) : null}
+
         {!preset ? (
           <View style={styles.section}>
             <Text style={[type.label, styles.sectionTitle]}>File under</Text>
@@ -195,6 +205,15 @@ const styles = StyleSheet.create({
   part: { gap: 4, alignItems: 'center' },
   partLabel: { color: colors.inkSoft, fontSize: 10 },
   partText: { color: colors.ink, fontSize: 18, lineHeight: 25, textAlign: 'center' },
+  heavy: {
+    gap: 4,
+    padding: spacing.lg,
+    borderRadius: radii.card,
+    borderWidth: 1.5,
+    borderColor: 'rgba(38,34,29,0.3)',
+  },
+  heavyTitle: { color: colors.ink },
+  heavyCopy: { color: colors.inkSoft },
   section: { gap: spacing.sm },
   sectionTitle: { color: colors.inkSoft },
   chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },

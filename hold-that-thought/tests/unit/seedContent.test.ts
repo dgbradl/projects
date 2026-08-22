@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   categories,
   grenadeQuestionIds,
+  grenades,
   pairSequences,
   partnerAnswerBanks,
   pickPartnerAnswer,
@@ -102,5 +103,26 @@ describe('seed content', () => {
     const ids = new Set(seedPacks.flatMap((p) => p.questions.map((q) => q.id)));
     expect(grenadeQuestionIds).toHaveLength(5);
     for (const id of grenadeQuestionIds) expect(ids.has(id), id).toBe(true);
+  });
+
+  // A grenade without its framing is just a blunt question, which is the one
+  // thing it must never be.
+  it('every grenade carries the framing it is opened and closed with', () => {
+    expect(grenades).toHaveLength(5);
+    for (const g of grenades) {
+      expect(g.frame.length, g.id).toBeGreaterThan(80);
+      expect(g.beforeReveal.length, g.id).toBeGreaterThan(40);
+      expect(g.afterReveal.length, g.id).toBeGreaterThan(40);
+      expect(g.listenerScript.length, g.id).toBe(3);
+      expect(g.pause.length, g.id).toBeGreaterThan(40);
+      expect(g.title.length, g.id).toBeGreaterThan(5);
+    }
+  });
+
+  // All five are intensity 3, so they already inherit the pass affordance and
+  // the unhurried exit a Deep card gets.
+  it('every grenade is a Deep card', () => {
+    const byId = new Map(seedPacks.flatMap((p) => p.questions.map((q) => [q.id, q] as const)));
+    for (const g of grenades) expect(byId.get(g.questionId)?.intensity, g.id).toBe(3);
   });
 });

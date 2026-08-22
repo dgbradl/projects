@@ -234,12 +234,12 @@ test('a pair is asked, answered and revealed as one card', async ({ page }) => {
 test('a pair takes one slot in its deck, not two', async ({ page }) => {
   await ready(page, '/browse/relationship');
   await expect(page.getByTestId('deck-screen')).toBeVisible();
-  // 40 questions, one pair folded into a single card.
-  await expect(page.getByText('1 of 39')).toBeVisible();
+  // 40 questions, one pair folded into a single card, one grenade held back.
+  await expect(page.getByText('1 of 38')).toBeVisible();
 
   // and it deals as one card carrying both prompts
   const pairTag = page.getByText('A pair · answered together');
-  for (let i = 0; i < 39 && !(await pairTag.isVisible()); i++) {
+  for (let i = 0; i < 38 && !(await pairTag.isVisible()); i++) {
     await page.getByTestId('next-question').click();
   }
   await expect(pairTag).toBeVisible();
@@ -247,6 +247,53 @@ test('a pair takes one slot in its deck, not two', async ({ page }) => {
   await page.getByTestId('ask-this').click();
   await expect(page.getByTestId('ask-screen')).toBeVisible();
   await expect(page.getByText('2 of 2 · the truth')).toBeVisible();
+});
+
+test('grenades stay out of the decks until they are switched on', async ({ page }) => {
+  await ready(page, '/browse/conflict');
+  // 40 questions, less one folded pair, less G5.
+  await expect(page.getByText('1 of 38')).toBeVisible();
+
+  await ready(page, '/settings');
+  await page.getByTestId('grenades-switch').click();
+
+  await ready(page, '/browse/conflict');
+  await expect(page.getByText('1 of 39')).toBeVisible();
+});
+
+test('a grenade is framed before it opens and held quiet after', async ({ page }) => {
+  // G5, addressed directly: an exchange in flight keeps its framing whether or
+  // not the decks are dealing grenades today.
+  await ready(page, '/ask?questionId=starter-conflict-q27');
+  await expect(page.getByTestId('grenade-notice')).toBeVisible();
+  await page.screenshot({ path: `${SHOTS}/17-ask-grenade.png`, fullPage: true });
+  await page.getByTestId('seal-send').click();
+
+  await expect(page.getByTestId('answer-screen')).toBeVisible();
+  await page.getByTestId('answer-input').fill('The one about whose family we visit.');
+  await page.getByTestId('seal-answer').click();
+
+  // the frame comes first — the ordinary reveal button is not reachable yet
+  await expect(page.getByTestId('grenade-frame')).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId('open-cards')).toHaveCount(0);
+  await expect(page.getByText('One issue each, not a list of charges.', { exact: false })).toBeVisible();
+  await page.screenshot({ path: `${SHOTS}/18-grenade-frame.png`, fullPage: true });
+
+  await page.getByTestId('grenade-ready').click();
+  await expect(page.getByTestId('open-cards')).toBeVisible();
+  await page.getByTestId('open-cards').click();
+
+  // the room stays quiet before anything asks either of you to respond
+  await expect(page.getByTestId('revealed-cards')).toBeVisible();
+  await expect(page.getByTestId('grenade-quiet')).toBeVisible();
+  await expect(page.getByTestId('grenade-after')).toHaveCount(0);
+  await page.screenshot({ path: `${SHOTS}/19-grenade-quiet.png`, fullPage: true });
+
+  // then the listener script (2s here; 30s outside impatient mode)
+  await expect(page.getByTestId('grenade-after')).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText('Whoever is listening speaks first')).toBeVisible();
+  await expect(page.getByTestId('after-deep')).toBeVisible(); // still a Deep card
+  await page.screenshot({ path: `${SHOTS}/20-grenade-after.png`, fullPage: true });
 });
 
 test('custom question with scheduled reveal shows sealed countdown', async ({ page }) => {

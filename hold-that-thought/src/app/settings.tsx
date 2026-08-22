@@ -15,6 +15,7 @@ export default function SettingsScreen() {
   const packs = useAppStore((s) => s.packs);
   const setPartnerName = useAppStore((s) => s.setPartnerName);
   const setImpatientMode = useAppStore((s) => s.setImpatientMode);
+  const setGrenadesEnabled = useAppStore((s) => s.setGrenadesEnabled);
   const resetAll = useAppStore((s) => s.resetAll);
   const user = useAppStore((s) => s.user);
   const signOut = useAppStore((s) => s.signOut);
@@ -107,6 +108,24 @@ export default function SettingsScreen() {
               onValueChange={(v) => void setImpatientMode(v)}
               trackColor={{ true: colors.sageDeep, false: colors.paperDeep }}
               testID="impatient-switch"
+            />
+          </View>
+        </View>
+
+        <View style={styles.section}>
+          <View style={styles.switchRow}>
+            <View style={styles.switchCopy}>
+              <Text style={[type.label, styles.sectionTitle]}>The heavy cards</Text>
+              <Text style={[type.small, styles.hint]}>
+                Five questions whose answers can change something. They stay out of the decks
+                until you both want them.
+              </Text>
+            </View>
+            <Switch
+              value={settings.grenadesEnabled}
+              onValueChange={(v) => void setGrenadesEnabled(v)}
+              trackColor={{ true: colors.sageDeep, false: colors.paperDeep }}
+              testID="grenades-switch"
             />
           </View>
         </View>

@@ -7,7 +7,7 @@ import Animated, { runOnJS, useAnimatedStyle, useSharedValue, withSpring, withTi
 import { InkButton } from '@/components/InkButton';
 import { PaperScreen } from '@/components/PaperScreen';
 import { PlayingCard, QuestionText } from '@/components/PlayingCard';
-import { cardsIn } from '@/domain/cards';
+import { cardsIn, drawable } from '@/domain/cards';
 import type { CategoryId } from '@/domain/types';
 import { useAppStore } from '@/store/useAppStore';
 import { colors, spacing, type } from '@/theme/tokens';
@@ -15,10 +15,15 @@ import { colors, spacing, type } from '@/theme/tokens';
 export default function CategoryDeckScreen() {
   const { categoryId } = useLocalSearchParams<{ categoryId: CategoryId }>();
   const allCards = useAppStore((s) => s.cards);
+  const grenadesEnabled = useAppStore((s) => s.settings.grenadesEnabled);
   const categories = useAppStore((s) => s.categories);
   const category = categories.find((c) => c.id === categoryId);
-  // Cards, not questions: a pair is one card in the deck, never two.
-  const questions = useMemo(() => cardsIn(allCards, categoryId), [allCards, categoryId]);
+  // Cards, not questions: a pair is one card in the deck, never two. And never
+  // a grenade unless this couple has asked for them.
+  const questions = useMemo(
+    () => drawable(cardsIn(allCards, categoryId), grenadesEnabled),
+    [allCards, categoryId, grenadesEnabled]
+  );
   const [index, setIndex] = useState(0);
   const question = questions[index];
 

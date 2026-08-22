@@ -10,7 +10,7 @@ import { starterSpicy } from './packs/starter-spicy';
 
 export { categories } from './categories';
 export { genericPartnerAnswers, partnerAnswerBanks, pickPartnerAnswer } from './partnerAnswers';
-export { grenadeQuestionIds, pairSequences } from './sequences';
+export { grenadeQuestionIds, grenades, pairSequences } from './sequences';
 
 export const seedPacks: QuestionPack[] = [
   starterMundane,

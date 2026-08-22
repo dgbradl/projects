@@ -119,6 +119,27 @@ export interface PairSequence {
   realityQuestionId: string;
 }
 
+// A card whose answer can change how a couple understands an important part of
+// the relationship. Not "extra deep" and not a trap: what separates a grenade
+// is that it is framed before it opens and held afterwards, and that it is
+// never dealt without the couple having asked for it.
+export interface Grenade {
+  id: string;
+  questionId: string;
+  /** Short label for the card, e.g. "The fight you have never had". */
+  title: string;
+  /** Said before every grenade, whichever card it is. */
+  frame: string;
+  /** This card's own warning, shown with the frame. */
+  beforeReveal: string;
+  /** After the reveal, the listener speaks first — in this order. */
+  listenerScript: string[];
+  /** This card's own guidance, shown with the script. */
+  afterReveal: string;
+  /** How to stop without it becoming an escape hatch. */
+  pause: string;
+}
+
 export type TimelineKind = 'awaiting_you' | 'awaiting_partner' | 'locked' | 'ready' | 'revealed';
 
 export interface TimelineEntry {
