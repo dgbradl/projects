@@ -85,6 +85,13 @@ export default function RevealScreen() {
   const showFlipped = opened || wasRevealedAtMount;
   const animate = opened && !wasRevealedAtMount;
 
+  // "You both answered!" with a heart is the right note for a sandwich question.
+  // It is the wrong one over a Deep card, where it collides with the unhurried
+  // exit below it, and over a pass, where cheering at someone for declining
+  // reads as either oblivious or pointed. Same fact either way — a pass IS an
+  // answer, and the line still says both of you gave one — just not a fanfare.
+  const gentle = isDeep || mine?.passed === true || theirs?.passed === true;
+
   async function open() {
     if (!exchange) return;
     await reveal(exchange.id);
@@ -134,10 +141,16 @@ export default function RevealScreen() {
               <Text style={[type.script, styles.heading]}>Revealed</Text>
               <Sparkle size={13} color="rgba(38,34,29,0.5)" />
             </View>
-            <View style={styles.bothRow}>
-              <Text style={[type.body, styles.subhead]}>You both answered! </Text>
-              <Heart size={15} color={colors.pinkDeep} />
-            </View>
+            {gentle ? (
+              <View style={styles.bothRow} testID="reveal-note-quiet">
+                <Text style={[type.body, styles.subhead]}>You both answered.</Text>
+              </View>
+            ) : (
+              <View style={styles.bothRow} testID="reveal-note-warm">
+                <Text style={[type.body, styles.subhead]}>You both answered! </Text>
+                <Heart size={15} color={colors.pinkDeep} />
+              </View>
+            )}
 
             <CardFlip
               flipped={showFlipped}

@@ -146,6 +146,7 @@ test('full loop: ask → answer → partner answers → instant reveal → timel
 
   await expect(page.getByTestId('revealed-cards')).toBeVisible();
   await expect(page.getByText('My honest answer, sealed with wax.')).toBeVisible();
+  await expect(page.getByTestId('reveal-note-warm')).toBeVisible(); // a Light card gets the heart
   await page.waitForTimeout(1800); // let the flip ceremony finish
   await page.screenshot({ path: `${SHOTS}/07-revealed.png`, fullPage: true });
 
@@ -175,6 +176,9 @@ test('a Deep card can be passed on, and offers a gentler exit after the reveal',
   await page.getByTestId('open-cards').click();
   await expect(page.getByTestId('revealed-cards')).toBeVisible();
   await expect(page.getByText('Passed on this one.')).toBeVisible();
+  // no cheering over a Deep card someone declined
+  await expect(page.getByTestId('reveal-note-quiet')).toBeVisible();
+  await expect(page.getByTestId('reveal-note-warm')).toHaveCount(0);
 
   // a Deep card offers three next actions instead of "Next Question"
   await expect(page.getByTestId('after-deep')).toBeVisible();
