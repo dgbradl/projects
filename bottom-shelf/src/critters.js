@@ -491,7 +491,7 @@ function slime(ctx, l, o) {
   const sq = p.moving ? Math.sin(hp) * 0.16 : Math.sin(t * 2.4 + sd) * 0.05;
   const hop = p.moving ? Math.max(0, Math.sin(hp)) * 3 : 0;
   const w = 12.6 * (1 - sq * 0.8), h = 19.5 * (1 + sq) + (o.anim === 'dance' ? Math.abs(p.beat) * 5 : 0);
-  const c = l.col, dk = shade(c, -0.5);
+  const c = l.col || '#7bd96a', dk = shade(c, -0.5);
   ctx.save(); ctx.globalAlpha *= 0.5; oval(ctx, 0, 0.2, w + 3.4, 2.7, shade(c, -0.2)); ctx.restore();
   ctx.translate(p.jx, -hop);
   ctx.save();
@@ -766,7 +766,7 @@ function werewolf(ctx, l, o) {
 // ───────────────────────── octopus ─────────────────────────
 
 function octopus(ctx, l, o) {
-  const col = l.col, dk = shade(col, -0.28), lt = shade(col, 0.34);
+  const col = l.col || '#b05ad0', dk = shade(col, -0.28), lt = shade(col, 0.34);
   const t = (o.t || 0) + (o.seed || 0), p = pose(o);
   const busy = o.anim === 'work', party = o.anim === 'dance';
   ctx.translate(p.jx, 0);

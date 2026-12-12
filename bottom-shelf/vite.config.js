@@ -1,6 +1,6 @@
 import { defineConfig } from 'vite';
 
-// BASE_PATH is set by the Pages deploy workflow (e.g. /market-street/).
+// Set BASE_PATH when serving from a sub-path (e.g. /bottom-shelf/ on GitHub Pages).
 export default defineConfig({
   base: process.env.BASE_PATH || '/',
   build: {
