@@ -11,6 +11,7 @@ import * as Sound from './audio.js';
 
 const SAVE_KEY = 'bottom-shelf-save-v1';
 const MUTE_KEY = 'bottom-shelf-muted';
+const FX_KEY = 'bottom-shelf-fx';
 const STEP = 0.05;
 
 const cv = document.getElementById('scene');
@@ -193,6 +194,13 @@ const ACTS = {
   speed(d) { app.state.speed = +d.v; app.state.paused = false; ui.tick(); },
   pause() { app.state.paused = !app.state.paused; ui.tick(); },
   mute() { Sound.setMuted(!Sound.isMuted()); try { localStorage.setItem(MUTE_KEY, Sound.isMuted() ? '1' : '0'); } catch { /* fine */ } ui.tick(); },
+  fx() {
+    app.R.fx = !app.R.fx;
+    gov.auto = false;
+    try { localStorage.setItem(FX_KEY, app.R.fx ? '1' : '0'); } catch { /* fine */ }
+    ui.toast(app.R.fx ? 'Fancy lighting on. Bloom, grade, the works.' : 'Fancy lighting off. Faster, flatter, still filthy.', 'info');
+    ui.tick();
+  },
   help() { ui.showHelp(); },
   menu() { ui.showMenu(); },
   close() { ui.closeModal(); },
@@ -394,8 +402,24 @@ function stepNight(g, dt) {
   if (n.stats.brawls !== app.lastBrawls) { app.lastBrawls = n.stats.brawls; Sound.sfx('brawl'); }
 }
 
+// Quality governor: bloom and colour grading are the expensive part of a
+// frame. Until the player picks a setting themselves, drop them if the frame
+// rate stays poor for a couple of seconds.
+const gov = { auto: true, ema: 16, slow: 0 };
+function govern(ms) {
+  if (!gov.auto || !app.R.fx || ms > 250) return;      // a hidden tab is not a slow one
+  gov.ema += (ms - gov.ema) * 0.08;
+  gov.slow = gov.ema > 30 ? gov.slow + ms : 0;
+  if (gov.slow > 2200) {
+    app.R.fx = false;
+    gov.auto = false;
+    if (app.state.inGame) { ui.toast('Fancy lighting switched off to keep things smooth. The ✨ button brings it back.', 'info'); ui.tick(); }
+  }
+}
+
 let last = performance.now();
 function frame(now) {
+  govern(now - last);
   const dt = Math.min(0.1, (now - last) / 1000);
   last = now;
   app.t += dt;
@@ -425,5 +449,9 @@ function frame(now) {
 }
 
 try { Sound.setMuted(localStorage.getItem(MUTE_KEY) === '1'); } catch { /* default: sound on */ }
+try {
+  const v = localStorage.getItem(FX_KEY);
+  if (v !== null) { app.R.fx = v === '1'; gov.auto = false; }
+} catch { /* default: fancy, governed */ }
 showTitle();
 requestAnimationFrame(frame);

@@ -7,7 +7,7 @@ import {
   PROBLEMS, ARCH, WEATHER, SPECIALS, BOOKINGS, GOALS,
 } from './defs.js';
 import * as Gen from './gen.js';
-import { buildGrid, findPath, canPlace, canPlaceWall, DX, DY, PAD } from './grid.js';
+import { buildGrid, findPath, canPlace, canPlaceWall, PAD } from './grid.js';
 import { EVENTS, EVENT_BY_ID } from './events.js';
 
 export const SAVE_VERSION = 1;
@@ -1310,7 +1310,7 @@ const ANTICS = {
     return [`${p.name}'s coat sneezes. Three times. In three different voices.`, 'weird'];
   },
   pigeon(g, n, p) {
-    return [`${p.name} ${g.rng.pick(['pockets a coaster. He is furnishing a nest', 'asks if you have "seen anything". You have not. He nods', 'leaves a single french fry on the bar as a warning'])}.`, 'weird'];
+    return [`${p.name} ${g.rng.pick(['pockets a coaster. Somewhere, a nest is being furnished', 'asks if you have "seen anything". You have not. This earns a slow nod', 'leaves a single french fry on the bar as a warning'])}.`, 'weird'];
   },
   dino(g, n, p) {
     for (const q of insideList(n)) if (q !== p && Math.hypot(q.x - p.x, q.y - p.y) < 3) bump(q, 1);

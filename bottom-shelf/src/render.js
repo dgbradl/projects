@@ -7,6 +7,7 @@ import { ITEMS } from './defs.js';
 import { itemCells, cellsFor, PAD, DX, DY } from './grid.js';
 import { grid } from './game.js';
 import { drawChar, charHeight, drawGlass, drawFrog } from './chars.js';
+import { expr } from './charkit.js';
 import { drawItemCell, drawFlat, cellHasFront, seatLift, BAR_H } from './items.js';
 import { drawWallItem } from './items.js';
 import * as S from './scene.js';
@@ -18,7 +19,7 @@ const TAU = Math.PI * 2;
 const WALL_H = S.WALL_H;
 const U = 32;
 // sprite box for one character, in world px around the feet
-const SPR = { x: 46, top: 104, bot: 14 };
+const SPR = { x: 48, top: 108, bot: 14 };
 
 const mkCanvas = () => { const c = document.createElement('canvas'); return [c, c.getContext('2d')]; };
 
@@ -43,6 +44,7 @@ export class Renderer {
     this.picks = [];
     this._band = null;
     this.fx = true;
+    this.sprites = new WeakMap(); // look -> its last finished frame
   }
 
   resize() {
@@ -235,24 +237,43 @@ export class Renderer {
     const edge = Math.min(a.x - slab.x0, slab.x1 - a.x);
     const alpha = edge < 1 ? clamp(edge, 0, 1) : 1;
 
+    // Figures are re-posed a dozen times a second, like any hand-drawn sprite,
+    // and each one keeps its finished frame; between poses a figure is one blit.
     const s = this.cam.zoom * this.dpr;
     const ww = SPR.x * 2, wh = SPR.top + SPR.bot;
     const pw = Math.ceil(ww * s), ph = Math.ceil(wh * s);
+    let e = this.sprites.get(a.look);
+    if (!e) { e = { cv: document.createElement('canvas') }; e.cx = e.cv.getContext('2d'); this.sprites.set(a.look, e); }
+    const slot = Math.floor((env.t + (a.id % 23) * 0.043) * (o.moving || o.anim ? 15 : 10));
+    const sig = `${o.dir}${o.sit ? 's' : ''}${o.moving ? 'm' : ''}|${o.drink || ''}${o.drink ? Math.round((o.left ?? 1) * 6) : ''}${o.sipping ? 'p' : ''}|${o.carry || ''}|${o.anim || ''}|${expr(o)}${o.blink ? 'b' : ''}|${o.lift || 0}`;
+    if (e.sig !== sig || e.slot !== slot || e.pw !== pw || e.ph !== ph) {
+      this.pose(a.look, o, s, pw, ph, e);
+      e.sig = sig; e.slot = slot;
+    }
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.drawImage(e.cv, 0, 0, pw, ph, sx - SPR.x, sy - SPR.top, ww, wh);
+    ctx.restore();
+    return { a, sx, sy, h: charHeight(a.look) + (o.lift || 0), k: a.x + a.y };
+  }
+
+  /** Render one finished character frame (shaded, outlined) into the cache entry `e`. */
+  pose(look, o, s, pw, ph, e) {
     const { sp, spx, so, sox } = this;
     if (sp.width < pw || sp.height < ph) { sp.width = so.width = pw + 8; sp.height = so.height = ph + 8; this._sg = null; }
     spx.setTransform(1, 0, 0, 1, 0, 0);
     spx.globalCompositeOperation = 'source-over';
     spx.clearRect(0, 0, pw, ph);
     spx.setTransform(s, 0, 0, s, SPR.x * s, SPR.top * s);
-    drawChar(spx, a.look, o);
+    drawChar(spx, look, o);
     // one light for the whole figure: warm from the upper left, cool shade to the right and at the feet
     spx.setTransform(1, 0, 0, 1, 0, 0);
     spx.globalCompositeOperation = 'source-atop';
     if (!this._sg || this._sgw !== pw) {
       const gx = spx.createLinearGradient(pw * 0.26, 0, pw * 0.74, 0);
-      gx.addColorStop(0, 'rgba(255,240,214,0.2)'); gx.addColorStop(0.46, 'rgba(255,240,214,0)'); gx.addColorStop(0.56, 'rgba(14,10,48,0)'); gx.addColorStop(1, 'rgba(14,10,48,0.34)');
+      gx.addColorStop(0, 'rgba(255,240,214,0.16)'); gx.addColorStop(0.46, 'rgba(255,240,214,0)'); gx.addColorStop(0.56, 'rgba(14,10,48,0)'); gx.addColorStop(1, 'rgba(14,10,48,0.3)');
       const gy = spx.createLinearGradient(0, ph * 0.5, 0, ph * 0.92);
-      gy.addColorStop(0, 'rgba(14,10,48,0)'); gy.addColorStop(1, 'rgba(14,10,48,0.3)');
+      gy.addColorStop(0, 'rgba(14,10,48,0)'); gy.addColorStop(1, 'rgba(14,10,48,0.24)');
       this._sg = [gx, gy]; this._sgw = pw;
     }
     spx.fillStyle = this._sg[0]; spx.fillRect(0, 0, pw, ph);
@@ -265,15 +286,14 @@ export class Renderer {
     sox.globalCompositeOperation = 'source-in';
     sox.fillStyle = '#100c22'; sox.fillRect(0, 0, pw, ph);
 
-    const x0 = sx - SPR.x, y0 = sy - SPR.top;
-    ctx.save();
-    ctx.globalAlpha = alpha * 0.9;
-    const r = 0.72;
-    for (const [dx, dy] of [[r, 0], [-r, 0], [0, r], [0, -r], [r * 0.7, r * 0.7], [-r * 0.7, r * 0.7], [r * 0.7, -r * 0.7], [-r * 0.7, -r * 0.7]]) ctx.drawImage(so, 0, 0, pw, ph, x0 + dx, y0 + dy, ww, wh);
-    ctx.globalAlpha = alpha;
-    ctx.drawImage(sp, 0, 0, pw, ph, x0, y0, ww, wh);
-    ctx.restore();
-    return { a, sx, sy, h: charHeight(a.look) + (o.lift || 0), k: a.x + a.y };
+    const { cv, cx } = e;
+    if (cv.width !== pw || cv.height !== ph) { cv.width = pw; cv.height = ph; } else cx.clearRect(0, 0, pw, ph);
+    e.pw = pw; e.ph = ph;
+    const r = 0.72 * s;
+    cx.globalAlpha = 0.9;
+    for (const [dx, dy] of [[r, 0], [-r, 0], [0, r], [0, -r], [r * 0.7, r * 0.7], [-r * 0.7, r * 0.7], [r * 0.7, -r * 0.7], [-r * 0.7, -r * 0.7]]) cx.drawImage(so, 0, 0, pw, ph, dx, dy, pw, ph);
+    cx.globalAlpha = 1;
+    cx.drawImage(sp, 0, 0, pw, ph, 0, 0, pw, ph);
   }
 
   // ───────────── the frame ─────────────
@@ -572,12 +592,12 @@ export class Renderer {
     for (const l of lights) {
       if (l.bulb) {
         // a cone of dusty light under each pendant
-        const [bx, by] = P(l.bulb.x, l.bulb.y, 73), fy = P(l.bulb.x, l.bulb.y, 0)[1];
+        const [bx, by] = P(l.bulb.x, l.bulb.y, 83), fy = P(l.bulb.x, l.bulb.y, 0)[1];
         const gr = ctx.createLinearGradient(0, by, 0, fy + 10);
-        gr.addColorStop(0, `rgba(255,222,165,${0.2 * l.f})`); gr.addColorStop(1, 'rgba(255,222,165,0)');
+        gr.addColorStop(0, `rgba(255,222,165,${0.17 * l.f})`); gr.addColorStop(1, 'rgba(255,222,165,0)');
         ctx.fillStyle = gr;
         ctx.beginPath(); ctx.moveTo(bx - 3, by); ctx.lineTo(bx + 3, by); ctx.lineTo(bx + 44, fy + 4); ctx.quadraticCurveTo(bx, fy + 26, bx - 44, fy + 4); ctx.closePath(); ctx.fill();
-        soft(ctx, '#ffdca0', bx, by + 1, 24, 24, 0.75 * l.f);
+        soft(ctx, '#ffdca0', bx, by + 1, 17, 17, 0.7 * l.f);
         for (let k = 0; k < 4; k++) {
           const u = (env.t * 0.05 + hash2(k, Math.round(l.bulb.x * 7 + l.bulb.y * 13), 5)) % 1;
           const mx = bx + Math.sin(u * 9 + k * 2.1) * (8 + u * 24), my = by + 8 + u * (fy - by - 10);
@@ -661,7 +681,7 @@ export class Renderer {
   }
 
   drawBulb(ctx, b, env, tier) {
-    const [sx, sy] = P(b.x, b.y, 74);
+    const [sx, sy] = P(b.x, b.y, 84);
     const top = P(b.x, b.y, WALL_H + 6);
     ctx.strokeStyle = 'rgba(16,16,22,0.85)'; ctx.lineWidth = 1;
     ctx.beginPath(); ctx.moveTo(top[0], top[1]); ctx.lineTo(sx, sy - 4); ctx.stroke();

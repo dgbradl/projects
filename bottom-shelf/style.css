@@ -52,6 +52,7 @@ body.placing #scene { cursor: crosshair; }
 .ctl button, .speed button { height: 32px; min-width: 34px; padding: 0 9px; border-radius: 8px; border: 1px solid var(--line); background: rgba(255, 255, 255, 0.06); font-weight: 600; }
 .ctl button:hover { background: rgba(255, 255, 255, 0.14); }
 .speed { display: flex; gap: 0; margin-right: 6px; }
+.ctl button.dim { opacity: 0.4; filter: grayscale(1); }
 .speed button { border-radius: 0; margin-left: -1px; }
 .speed button:first-child { border-radius: 8px 0 0 8px; margin-left: 0; }
 .speed button:last-child { border-radius: 0 8px 8px 0; }

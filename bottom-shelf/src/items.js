@@ -580,7 +580,7 @@ export function drawItemCell(ctx, def, it, c, env, pass = 0) {
 // y is negative going up the wall.
 
 const WALL = {
-  darts(g, def, wi, env) {
+  darts(g, def, wi) {
     g.fillStyle = '#4a3524'; g.fillRect(-11, -62, 22, 26);
     g.fillStyle = 'rgba(0,0,0,0.5)';
     for (let k = 0; k < 9; k++) g.fillRect(-14 + hash2(k, wi.uid, 2) * 28, -66 + hash2(k, wi.uid, 6) * 34, 0.9, 0.9);

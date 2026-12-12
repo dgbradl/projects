@@ -47,6 +47,8 @@ function drinkImg(id, size = 30) {
   return `<img class="ic" src="${urlCache.get(key)}" width="${size}" height="${size}" alt="">`;
 }
 
+// Long-faced kinds are nudged left so the business end stays in frame.
+const SNOUT = { dino: 6, shark: 5, werewolf: 3, possum: 3, pigeon: 2, critic: 3 };
 function faceImg(look, size = 56) {
   if (!look) return '';
   let byLook = faceCache.get(look);
@@ -55,10 +57,14 @@ function faceImg(look, size = 56) {
     const cv = document.createElement('canvas');
     cv.width = cv.height = size * 2;
     const c = cv.getContext('2d');
-    const s = (size * 2 * 0.8) / Math.max(40, charHeight(look) + 8);
-    c.translate(size, size * 2 - 8);
+    // Head-and-shoulders crop for anyone tall enough to have shoulders; the
+    // small ones (slimes, pigeons) get the whole of themselves in frame.
+    const H = charHeight(look);
+    const span = Math.min(H + 8, Math.max(34, H * 0.6));
+    const s = (size * 2 * 0.94) / span;
+    c.translate(size - (1.5 + (SNOUT[look.kind] || 0)) * s, size * 2 * 0.09 + H * s);
     c.scale(s, s);
-    drawChar(c, look, { dir: 0, mood: 70, t: 1, seed: 1 });
+    drawChar(c, look, { dir: 0, mood: 74, t: 1, seed: 1, shadow: span > H });
     byLook[size] = cv.toDataURL();
   }
   return `<img class="face" src="${byLook[size]}" width="${size}" height="${size}" alt="">`;
@@ -149,6 +155,7 @@ export function createUI(app) {
           <button data-act="speed" data-v="2" title="Fast (2)">2×</button>
           <button data-act="speed" data-v="4" title="Faster (3)">4×</button>
         </div>
+        <button data-act="fx" id="h-fx" title="Fancy lighting on/off">✨</button>
         <button data-act="mute" id="h-mute" title="Sound on/off"></button>
         <button data-act="help" title="How to play">?</button>
         <button data-act="menu" title="Menu">☰</button>
@@ -182,6 +189,7 @@ export function createUI(app) {
       for (const b of el.hud.querySelectorAll('[data-act="speed"]')) b.classList.toggle('on', !app.state.paused && +b.dataset.v === app.state.speed);
     }
     $('h-mute').textContent = isMuted() ? '🔇' : '🔊';
+    $('h-fx').classList.toggle('dim', !app.R.fx);
   }
 
   // ───────────── day tabs ─────────────
