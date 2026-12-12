@@ -118,8 +118,16 @@ function hairBack(ctx, m, o, l) {
       shape(ctx, [-2, hy + 4, -2.4, top - 5.5, 0, top - 8, 2.4, top - 5.5, 2, hy + 4], vg(ctx, c, top - 8, hy + 4, 0.25, -0.2));
       return;
     case 'long':
-      blob(ctx, -hr - 1, hy - 3, hr * 2 + 2, hr + 9.5, g, 4.6);
-      for (let i = -1; i <= 1; i++) arc3(ctx, i * 3.4, hy + 2, i * 3.8, hy + 7, i * 3.2, hy + hr + 5, shade(c, -0.22), 0.55);
+      // one sheet of hair from the crown down past the shoulders
+      ctx.beginPath();
+      ctx.arc(0, hy, hr + 0.9, PI, TAU);
+      ctx.lineTo(hr + 1.1, hy + hr + 3);
+      ctx.quadraticCurveTo(hr + 0.9, hy + hr + 6.6, hr - 3.4, hy + hr + 6.6);
+      ctx.lineTo(-hr + 3.4, hy + hr + 6.6);
+      ctx.quadraticCurveTo(-hr - 0.9, hy + hr + 6.6, -hr - 1.1, hy + hr + 3);
+      ctx.closePath();
+      paint(ctx, g);
+      for (let i = -1; i <= 1; i++) arc3(ctx, i * 3.1, hy - 1, i * 3.8, hy + 6, i * 3.2, hy + hr + 5, shade(c, -0.22), 0.55);
       break;
     case 'bun':
       dot(ctx, 0, top - 1.2, 3.8, g, true);

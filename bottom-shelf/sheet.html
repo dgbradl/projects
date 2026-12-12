@@ -3,7 +3,8 @@
 <style>body{margin:0;background:#1b1d2a;color:#ccc;font:12px sans-serif}canvas{display:block}</style></head>
 <body><canvas id="c"></canvas>
 <script type="module">
-// Dev page: every character kind in every pose. ?only=a,b picks kinds, ?z=3 zooms, ?n=4 draws n rolls of each, #anim animates.
+// Dev page: every character kind in every pose. ?only=a,b picks kinds, ?z=3 zooms, ?n=4 draws n rolls of each,
+// ?lineup shows one relaxed pose each (the cast photo), #anim animates.
 import { drawChar } from './src/chars.js';
 import { genLook } from './src/gen.js';
 import { RNG } from './src/rng.js';
@@ -20,9 +21,25 @@ let all = [];
 for (let n = 0; n < N; n++) all.push(...ARCH_IDS.map(id => [id, genLook(rng, id)]));
 all.push(...staff, ...extra.map(l => [l.kind + (l.variant||''), l]));
 if (only) all = all.filter(([n]) => only.includes(n));
-const CW = 42 * Z, CH = 62 * Z, COLS = Math.max(1, Math.floor(1400 / (CW * 4 + 24)));
+const LINEUP = q.has('lineup');
+const CW = 42 * Z, CH = 74 * Z, COLS = Math.max(1, Math.floor(1400 / (CW * 4 + 24)));
 c.width = 1400; c.height = Math.ceil(all.length / COLS) * (CH * 2 + 34) + 20;
+const LW = 50 * Z, LH = 86 * Z, LCOLS = Math.max(1, Math.floor(1380 / LW));
+if (LINEUP) c.height = Math.ceil(all.length / LCOLS) * LH + 16;
+const LPOSE = [{}, { drink: 'swill', left: 0.7 }, { anim: 'dance' }, { drink: 'cocktail', left: 0.8 }, {}, { drink: 'wine', left: 0.6 }];
+function lineup(t) {
+  const bg = ctx.createLinearGradient(0, 0, 0, c.height); bg.addColorStop(0, '#2a2646'); bg.addColorStop(1, '#17142a');
+  ctx.fillStyle = bg; ctx.fillRect(0, 0, c.width, c.height);
+  all.forEach(([name, look], i) => {
+    const x = (c.width - LCOLS * LW) / 2 + (i % LCOLS + 0.5) * LW, y = Math.floor(i / LCOLS) * LH + LH - 22 * Z / 2 - 8;
+    ctx.save(); ctx.translate(x, y); ctx.scale(Z, Z);
+    drawChar(ctx, look, { t: t + i * 0.37, seed: i, mood: 62 + (i * 13) % 34, dir: i % 5 === 3 ? 1 : 0, ...LPOSE[i % LPOSE.length] });
+    ctx.restore();
+    ctx.fillStyle = '#c9c4e6'; ctx.font = `${Math.round(5.2 * Z)}px sans-serif`; ctx.textAlign = 'center'; ctx.fillText(name, x, y + 9 * Z);
+  });
+}
 function frame(t) {
+  if (LINEUP) return lineup(t);
   ctx.fillStyle = '#3a3d52'; ctx.fillRect(0,0,c.width,c.height);
   let i = 0;
   for (const [name, look] of all) {
