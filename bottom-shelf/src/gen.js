@@ -253,7 +253,13 @@ export function genCandidates(rng, tier, n = 4) {
   const roles = Object.keys(ROLES);
   const out = [];
   const first = rng.shuffle(roles);
-  for (let i = 0; i < n; i++) out.push(genCandidate(rng, first[i % roles.length], tier));
+  const given = (c) => c.name.split(' ')[0];
+  for (let i = 0; i < n; i++) {
+    // nobody wants to interview three people called Saoirse on the same morning
+    let c = genCandidate(rng, first[i % roles.length], tier);
+    for (let tries = 0; tries < 6 && out.some((o) => given(o) === given(c)); tries++) c = genCandidate(rng, first[i % roles.length], tier);
+    out.push(c);
+  }
   return out;
 }
 

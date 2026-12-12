@@ -594,9 +594,11 @@ export class Renderer {
         // a cone of dusty light under each pendant
         const [bx, by] = P(l.bulb.x, l.bulb.y, 83), fy = P(l.bulb.x, l.bulb.y, 0)[1];
         const gr = ctx.createLinearGradient(0, by, 0, fy + 10);
-        gr.addColorStop(0, `rgba(255,222,165,${0.17 * l.f})`); gr.addColorStop(1, 'rgba(255,222,165,0)');
+        gr.addColorStop(0, `rgba(255,222,165,${0.085 * l.f})`); gr.addColorStop(1, 'rgba(255,222,165,0)');
         ctx.fillStyle = gr;
-        ctx.beginPath(); ctx.moveTo(bx - 3, by); ctx.lineTo(bx + 3, by); ctx.lineTo(bx + 44, fy + 4); ctx.quadraticCurveTo(bx, fy + 26, bx - 44, fy + 4); ctx.closePath(); ctx.fill();
+        for (const k of [1.12, 0.66]) {
+          ctx.beginPath(); ctx.moveTo(bx - 3, by); ctx.lineTo(bx + 3, by); ctx.lineTo(bx + 44 * k, fy + 4); ctx.quadraticCurveTo(bx, fy + 4 + 22 * k, bx - 44 * k, fy + 4); ctx.closePath(); ctx.fill();
+        }
         soft(ctx, '#ffdca0', bx, by + 1, 17, 17, 0.7 * l.f);
         for (let k = 0; k < 4; k++) {
           const u = (env.t * 0.05 + hash2(k, Math.round(l.bulb.x * 7 + l.bulb.y * 13), 5)) % 1;
@@ -613,9 +615,12 @@ export class Renderer {
         onGround(ctx, (q) => {
           const X = c.x * U, Y = (c.y - 0.5) * U, len = 3.4 * U * c.dir;
           const gr = q.createLinearGradient(X, 0, X + len, 0);
-          gr.addColorStop(0, `rgba(255,246,200,${0.3 * c.a})`); gr.addColorStop(1, 'rgba(255,246,200,0)');
+          gr.addColorStop(0, `rgba(255,246,200,${0.13 * c.a})`); gr.addColorStop(0.75, `rgba(255,246,200,${0.03 * c.a})`); gr.addColorStop(1, 'rgba(255,246,200,0)');
           q.fillStyle = gr;
-          q.beginPath(); q.moveTo(X, Y + 4); q.lineTo(X + len, Y - 12); q.lineTo(X + len, Y + 44); q.lineTo(X, Y + 28); q.fill();
+          // three nested wedges: a feathered edge instead of a hard-sided trapezoid
+          for (const k of [1.3, 0.85, 0.5]) {
+            q.beginPath(); q.moveTo(X, Y + 16 - 12 * k); q.lineTo(X + len, Y + 16 - 28 * k); q.lineTo(X + len, Y + 16 + 28 * k); q.lineTo(X, Y + 16 + 12 * k); q.fill();
+          }
         });
       }
     }
@@ -624,9 +629,11 @@ export class Renderer {
     if (!(Math.sin(env.t * 0.37 + 2) > 0.985)) {
       const [sx, sy] = P(sc.lampX, h + 1.72);
       const gr = ctx.createLinearGradient(0, sy - 108, 0, sy + 16);
-      gr.addColorStop(0, 'rgba(255,226,150,0.3)'); gr.addColorStop(1, 'rgba(255,226,150,0)');
+      gr.addColorStop(0, 'rgba(255,226,150,0.125)'); gr.addColorStop(1, 'rgba(255,226,150,0)');
       ctx.fillStyle = gr;
-      ctx.beginPath(); ctx.moveTo(sx - 26, sy - 108); ctx.lineTo(sx - 14, sy - 108); ctx.lineTo(sx + 34, sy + 8); ctx.quadraticCurveTo(sx - 20, sy + 36, sx - 74, sy + 8); ctx.closePath(); ctx.fill();
+      for (const k of [1.18, 0.82, 0.5]) {
+        ctx.beginPath(); ctx.moveTo(sx - 20 - 6 * k, sy - 108); ctx.lineTo(sx - 20 + 6 * k, sy - 108); ctx.lineTo(sx - 20 + 54 * k, sy + 8); ctx.quadraticCurveTo(sx - 20, sy + 8 + 28 * k, sx - 20 - 54 * k, sy + 8); ctx.closePath(); ctx.fill();
+      }
     }
     // warm wedge spilling out of the doorway
     onGround(ctx, (q) => {
