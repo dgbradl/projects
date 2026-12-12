@@ -84,6 +84,21 @@ function portraitLook(id) {
 const pips = (n, max = 6) => `<span class="pips">${'●'.repeat(clamp(n, 0, max))}<i>${'●'.repeat(max - clamp(n, 0, max))}</i></span>`;
 const meter = (v, max, cls = '') => `<div class="meter ${cls}"><i style="width:${clamp((v / max) * 100, 0, 100)}%"></i></div>`;
 
+// What unhappy guests complained about, and what the owner can do about it.
+const GRIPES = {
+  wait: ['waited too long for a drink', 'Hire a bartender or a server, or build a second counter.'],
+  price: ['thought the prices were a bit rich', 'Ease prices down on the Drinks tab, or raise the Vibe so the room feels worth it.'],
+  stock: ['found the shelf bare', 'Buy more stock before you open. Guests want two or three each.'],
+  seat: ['could not find a seat', 'Add stools, tables or booths on the Build tab.'],
+  grime: ['were put off by the filth', 'Scrub the place, buy a mop bucket, or hire a janitor.'],
+  smell: ['could not get past The Smell', 'Pay to have it dealt with on the Tonight tab.'],
+  wc: ['have opinions about the restroom', 'Keep it clean. If you do not have one, build one.'],
+  brawl: ['were rattled by a fight', 'Hire a bouncer, or break fights up yourself before they spread.'],
+  crowd: ['found it too packed', 'Knock down a wall, or clear some floor.'],
+  vibe: ['expected a nicer place', 'Decor, music and better finishes all raise the Vibe.'],
+  full: ['were turned away from a full house', 'More seats and more open floor let more people in.'],
+};
+
 const STATE_TEXT = {
   arrive: 'Walking over', enter: 'Coming in', toSeat: 'Finding a spot', think: 'Deciding what next', toBar: 'Heading to the bar',
   wait: 'Waiting for a drink', drink: 'Drinking', toFun: 'Off to have fun', fun: 'Having fun', toWC: 'Heading to the restroom',
@@ -94,8 +109,9 @@ const STAFF_STATE = { idle: 'Standing by', move: 'On the move', make: 'Making a 
 
 export function createUI(app) {
   const $ = (id) => document.getElementById(id);
+  const setText = (id, t) => { const e = $(id); t = String(t); if (e.textContent !== t) e.textContent = t; };
   const el = { hud: $('hud'), panel: $('panel'), card: $('card'), hint: $('hint'), toasts: $('toasts'), modal: $('modal'), title: $('title') };
-  let logN = 0, lastCash = null, nightBuilt = false, modalKind = null;
+  let logN = 0, lastCash = null, lastDay = '', nightBuilt = false, modalKind = null;
 
   // ───────────── toasts / modals ─────────────
 
@@ -145,16 +161,16 @@ export function createUI(app) {
       <div class="stats">
         <div class="st"><label>Day</label><b id="h-day"></b></div>
         <div class="st"><label>Cash</label><b id="h-cash"></b></div>
-        <div class="st rep" title="Reputation: happy guests raise it, miserable ones lower it. More reputation, more guests."><label>Reputation</label><div class="row">${meter(0, 100)}<b id="h-rep"></b></div></div>
+        <div class="st rep" title="Reputation: happy guests raise it, miserable ones lower it. More reputation, more guests."><label>Rep<span class="lng">utation</span></label><div class="row">${meter(0, 100)}<b id="h-rep"></b></div></div>
         <div class="st" id="h-clockbox"><label>Time</label><b id="h-clock"></b></div>
       </div>
+      <div class="speed" id="h-speed">
+        <button data-act="pause" id="h-pause" title="Pause (Space)">⏸</button>
+        <button data-act="speed" data-v="1" title="Normal speed (1)">1×</button>
+        <button data-act="speed" data-v="2" title="Fast (2)">2×</button>
+        <button data-act="speed" data-v="4" title="Faster (3)">4×</button>
+      </div>
       <div class="ctl">
-        <div class="speed" id="h-speed">
-          <button data-act="pause" id="h-pause" title="Pause (Space)">⏸</button>
-          <button data-act="speed" data-v="1" title="Normal speed (1)">1×</button>
-          <button data-act="speed" data-v="2" title="Fast (2)">2×</button>
-          <button data-act="speed" data-v="4" title="Faster (3)">4×</button>
-        </div>
         <button data-act="fx" id="h-fx" title="Fancy lighting on/off">✨</button>
         <button data-act="mute" id="h-mute" title="Sound on/off"></button>
         <button data-act="help" title="How to play">?</button>
@@ -167,7 +183,8 @@ export function createUI(app) {
     if (!g) return;
     $('h-name').textContent = g.barName;
     $('h-tier').textContent = `${TIERS[g.tier].name} · ${g.hood.name}`;
-    $('h-day').textContent = `${g.day} · ${DOW[g.forecast.dow]}`;
+    const day = `${g.day}<span class="dow"> · ${DOW[g.forecast.dow]}</span>`;
+    if (day !== lastDay) { $('h-day').innerHTML = day; lastDay = day; }
     const cash = Math.round(g.cash);
     const hc = $('h-cash');
     if (lastCash !== null && cash !== lastCash) {
@@ -213,6 +230,9 @@ export function createUI(app) {
             <span class="muted">(${d.seats} seats + ${d.standing} standing)</span></p>
           ${totalStock < nm.expected * 2 ? `<p class="warn">Only ${totalStock} drinks in stock. Guests usually want two or three each.</p>` : ''}
           ${d.wcs === 0 ? '<p class="warn">You have no restroom. The alley is not a restroom.</p>' : ''}
+          ${d.blocked ? `<p class="warn">${d.blocked} seat${d.blocked === 1 ? ' is' : 's are'} walled in by furniture. Nobody can reach ${d.blocked === 1 ? 'it' : 'them'} — shuffle things on the Build tab.</p>` : ''}
+          ${d.lanes === 0 ? '<p class="warn">Nobody can get behind the bar, so nobody can pour. Clear the space behind a counter.</p>' : ''}
+          ${d.seats + d.standing < nm.expected * 0.6 ? '<p class="warn">More guests are coming than will fit. The rest get turned away at the door.</p>' : ''}
         </section>
         <section class="card">
           <h3>Tonight's plan</h3>
@@ -250,7 +270,7 @@ export function createUI(app) {
         if (dk.tier > g.tier) {
           return `<div class="drink locked">${drinkImg(id)}<div class="dn"><b>${esc(dk.name)}</b><small>🔒 Unlocks at ${esc(TIERS[dk.tier].name)}</small></div></div>`;
         }
-        const fair = Math.round(dk.base * TIERS[g.tier].will * (1 + d.vibe / 300));
+        const fair = Game.fairPrice(g, id, d);
         const p = g.prices[id];
         const cls = p > fair * 1.05 ? 'high' : p < fair * 0.8 ? 'low' : '';
         return `<div class="drink ${g.menu[id] ? '' : 'off'}">
@@ -268,6 +288,9 @@ export function createUI(app) {
         </div>`;
       }).join('');
       return `<section class="card"><h3>The shelf <span class="muted">· ${total} drinks in stock</span></h3>
+        <button class="opt auto ${g.autoPrice ? 'sel' : ''}" data-act="auto-price" title="Turn on to let prices track what guests expect">
+          <span class="big">${g.autoPrice ? '🏷️' : '✍️'}</span><span class="txt"><b>${g.autoPrice ? 'Charging the going rate' : 'Setting prices by hand'}</b>
+          <small>${g.autoPrice ? 'Prices follow what guests expect and rise as the bar improves. Change any price to take over.' : 'Prices stay where you put them. Tap to go back to the going rate.'}</small></span></button>
         <p class="muted">Charge more than guests expect and they grumble (red). Charge less and they love you (green). Fancier bars can charge more for the same swill.</p>
         ${rows}</section>`;
     },
@@ -316,7 +339,7 @@ export function createUI(app) {
           ${items.map((d) => {
     const locked = d.tier > g.tier, poor = g.cash < d.cost;
     return `<button class="item ${locked ? 'locked' : ''} ${poor && !locked ? 'poor' : ''} ${placing === d ? 'sel' : ''}" data-act="pick" data-id="${d.id}" title="${esc(d.desc)}" ${locked ? 'disabled' : ''}>
-              ${itemImg(d.id, 56)}<span class="nm">${esc(d.name)}</span><span class="cost">${money(d.cost)}</span><span class="tags">${tags(d)}</span>
+              ${itemImg(d.id, 76)}<span class="nm">${esc(d.name)}</span><span class="cost">${money(d.cost)}</span><span class="tags">${tags(d)}</span>
               ${locked ? `<span class="lock">🔒 ${esc(TIERS[d.tier].name)}</span>` : ''}</button>`;
   }).join('')}
         </div>`;
@@ -394,7 +417,16 @@ export function createUI(app) {
               <div><label>Brawls</label><b id="n-brawl"></b></div>
             </div>
             <div class="nightbar"><i id="n-prog"></i></div>
-            <p class="muted">Click anyone in the bar to see what they think of the place.</p>
+          </section>
+          <section class="card own">
+            <h3>Your move</h3>
+            <div class="opts">
+              <button class="opt fight hidden" data-act="breakup" id="n-fight" title="Break up the fight (B)">
+                <span class="big">🥊</span><span class="txt"><b>Break up the fight</b><small>Nothing gets broken — but nobody pours while you are at it.</small></span></button>
+              <button class="opt" data-act="round" id="n-round" title="Buy the room a round (H)">
+                <span class="big">🍻</span><span class="txt"><b>Round on the house</b> <em id="n-round-c"></em><small id="n-round-s"></small></span></button>
+            </div>
+            <p class="muted">Tap a guest to see what they think, slip them a free drink, or show them the door.</p>
           </section>
           <section class="card logcard"><h3>Bar chatter</h3><div class="log" id="n-log"></div></section>
         </div>`;
@@ -409,6 +441,13 @@ export function createUI(app) {
     $('n-full').textContent = n.stats.full + n.stats.turned;
     $('n-brawl').textContent = n.stats.brawls;
     $('n-prog').style.width = `${clamp((n.t / NIGHT_LEN) * 100, 0, 100)}%`;
+    const wait = Game.roundWait(g), cost = Game.roundCost(g);
+    const rb = $('n-round');
+    rb.disabled = n.closing || wait > 0 || ins.length < 2 || g.cash < cost;
+    setText('n-round-c', ins.length >= 2 ? money(cost) : '');
+    setText('n-round-s', n.closing ? 'The bar is closing.' : wait > 0 ? `They are still on the last one · ${Math.ceil(wait)}s`
+      : ins.length < 2 ? 'Nobody here to treat yet.' : g.cash < cost ? 'You cannot afford to be generous.' : 'Lifts everyone\'s mood. Costs you a drink a head.');
+    $('n-fight').classList.toggle('hidden', n.closing || !n.brawls.some((b) => !b.stopped && !b.hero));
     const lg = $('n-log');
     if (n.log.length < logN) { lg.innerHTML = ''; logN = 0; }
     for (; logN < n.log.length; logN++) {
@@ -423,9 +462,57 @@ export function createUI(app) {
 
   // ───────────── inspector card ─────────────
 
+  // A guest's card stays put while its numbers change, so its buttons are
+  // never swapped out from under a finger halfway through a tap.
+  let cardKey = '', cardHtml = null;
+
+  function renderPatronCard(a) {
+    const g = app.g, ar = ARCH[a.arch];
+    const key = `p${a.id}`;
+    if (cardKey !== key) {
+      el.card.innerHTML = `<div class="chead">${faceImg(a.look, 56)}<div><b>${esc(a.name)}</b> ${a.reg ? '<span class="tagreg">regular</span>' : ''}<small>${esc(ar.label)} · ${esc(a.bio || '')}</small></div><button class="x" data-act="card-close">✕</button></div>
+        <div class="req"><span>Mood</span><div class="meter" id="c-meter"><i></i></div><b id="c-mood"></b></div>
+        <p class="doing" id="c-doing"></p>
+        <p class="quip" id="c-quip"></p>
+        <div class="cbtns" id="c-acts">
+          <button class="btn sm" data-act="comp" id="c-comp">🍺 One on the house</button>
+          <button class="btn sm danger" data-act="eject" id="c-eject">🚪 Show them the door</button>
+        </div>`;
+      cardKey = key; cardHtml = null;
+      el.card.classList.remove('hidden');
+    }
+    const q = a.mood >= 66 ? ar.q.hi : a.mood >= 40 ? ar.q.ok : ar.q.low;
+    const want = a.order ? a.order.drink : a.wantDrink;
+    let doing = STATE_TEXT[a.state] || a.state;
+    if (a.state === 'wait' && want) doing = `Waiting for a ${DRINKS[want].name}`;
+    if (a.state === 'drink' && a.drink) doing = `Drinking a ${DRINKS[a.drink].name}`;
+    if (a.state === 'fun' && a.fun) doing = `Busy with the ${a.fun.f.def.name}`;
+    const m = $('c-meter');
+    m.className = `meter ${a.mood < 35 ? 'bad' : a.mood > 66 ? 'full' : ''}`;
+    m.firstChild.style.width = `${clamp(a.mood, 0, 100)}%`;
+    setText('c-mood', Math.round(a.mood));
+    setText('c-doing', `${doing} · ${a.had} drink${a.had === 1 ? '' : 's'} · spent ${money(a.spent)}`);
+    setText('c-quip', q[a.id % q.length]);
+    const live = g.phase === 'night' && g.night && !g.night.closing && a.inside && a.state !== 'leave';
+    $('c-acts').classList.toggle('hidden', !live);
+    if (live) {
+      const free = Game.compFor(g, a);
+      const cb = $('c-comp'), eb = $('c-eject');
+      cb.disabled = !free;
+      cb.title = free ? `Give them a free ${DRINKS[free].name}. Cheers them right up.` : a.comped ? 'One freebie per guest.' : a.state === 'brawl' ? 'They are busy.' : 'Nothing in stock to give away.';
+      eb.disabled = a.state === 'brawl';
+      eb.title = a.state === 'brawl' ? 'Break up the fight first.' : 'Throw them out. Handy for troublemakers; harsh on anyone else.';
+    }
+  }
+
   function renderCard() {
     const g = app.g, st = app.state;
-    if (!g) { el.card.classList.add('hidden'); return; }
+    if (!g) { el.card.classList.add('hidden'); cardKey = ''; cardHtml = null; return; }
+    if (st.selActor != null && !st.sel) {
+      const pa = app.findActor(st.selActor);
+      if (pa && pa.isPatron) { renderPatronCard(pa); return; }
+    }
+    cardKey = '';
     let html = '';
     if (st.sel) {
       const it = st.sel.it, def = ITEMS[it.type];
@@ -437,19 +524,7 @@ export function createUI(app) {
     } else if (st.selActor != null) {
       const a = app.findActor(st.selActor);
       if (!a) { st.selActor = null; }
-      else if (a.isPatron) {
-        const ar = ARCH[a.arch];
-        const q = a.mood >= 66 ? ar.q.hi : a.mood >= 40 ? ar.q.ok : ar.q.low;
-        const want = a.order ? a.order.drink : a.wantDrink;
-        let doing = STATE_TEXT[a.state] || a.state;
-        if (a.state === 'wait' && want) doing = `Waiting for a ${DRINKS[want].name}`;
-        if (a.state === 'drink' && a.drink) doing = `Drinking a ${DRINKS[a.drink].name}`;
-        if (a.state === 'fun' && a.fun) doing = `Busy with the ${a.fun.f.def.name}`;
-        html = `<div class="chead">${faceImg(a.look, 56)}<div><b>${esc(a.name)}</b> ${a.reg ? '<span class="tagreg">regular</span>' : ''}<small>${esc(ar.label)} · ${esc(a.bio || '')}</small></div><button class="x" data-act="card-close">✕</button></div>
-          <div class="req"><span>Mood</span>${meter(a.mood, 100, a.mood < 35 ? 'bad' : a.mood > 66 ? 'full' : '')}<b>${Math.round(a.mood)}</b></div>
-          <p class="doing">${esc(doing)} · ${a.had} drink${a.had === 1 ? '' : 's'} · spent ${money(a.spent)}</p>
-          <p class="quip">${esc(q[a.id % q.length])}</p>`;
-      } else if (a.band) {
+      else if (a.band) {
         html = `<div class="chead">${faceImg(a.look, 56)}<div><b>${esc(a.name)}</b><small>Tonight's band. They insist the feedback is intentional.</small></div><button class="x" data-act="card-close">✕</button></div>`;
       } else {
         const s = a.st;
@@ -458,7 +533,7 @@ export function createUI(app) {
           <p class="doing">${g.phase === 'night' ? esc(STAFF_STATE[a.state] || a.state) : 'Waiting for opening time'}</p>`;
       }
     }
-    el.card.innerHTML = html;
+    if (html !== cardHtml) { el.card.innerHTML = html; cardHtml = html; }
     el.card.classList.toggle('hidden', !html);
   }
 
@@ -517,6 +592,8 @@ export function createUI(app) {
           <div class="ml ${dRep < 0 ? 'neg' : 'pos'}"><span>Reputation</span><b>${s.repStart.toFixed(1)} → ${s.rep.toFixed(1)}</b></div>
         </div>
       </div>
+      ${s.gripes && s.gripes.length ? `<h4>What guests grumbled about</h4><ul class="gripes">${s.gripes.filter(([k]) => GRIPES[k]).map(([k, c]) => `<li><b>${c}</b><div>${c === 1 ? 'guest' : 'guests'} ${GRIPES[k][0]}<small>${GRIPES[k][1]}</small></div></li>`).join('')}</ul>`
+    : s.guests > 3 ? '<h4>What guests grumbled about</h4><p class="muted">Nothing worth writing down. Enjoy it; it will not last.</p>' : ''}
       ${s.goals.length ? `<div class="hl good">${s.goals.map((gl) => `<p>⭐ Goal met: ${esc(gl.text)} <b>+${money(gl.reward)}</b></p>`).join('')}</div>` : ''}
       ${s.newRegulars.length ? `<div class="hl good"><p>New regular${s.newRegulars.length > 1 ? 's' : ''}: ${s.newRegulars.map(esc).join(', ')}</p></div>` : ''}
       ${s.lostRegulars.length ? `<div class="hl bad"><p>Lost regular${s.lostRegulars.length > 1 ? 's' : ''}: ${s.lostRegulars.map(esc).join(', ')}</p></div>` : ''}
@@ -535,7 +612,7 @@ export function createUI(app) {
       <p class="ev-text">You are the proud new owner of <b>${esc(g.barName)}</b>: a plywood bar, a restroom of legend, and ${Object.keys(g.problems).length} outstanding problems. You have ${money(g.cash)} and a few loyal regulars who cannot find the exit.</p>
       <ul class="hi">
         <li><b>By day</b> you plan: buy drinks, set prices, hire help, fix what is broken and rearrange the furniture.</li>
-        <li><b>By night</b> you watch it all play out — and deal with whatever walks, floats or oozes through the door.</li>
+        <li><b>By night</b> you watch it all play out — and deal with whatever walks, floats or oozes through the door. You can buy a round, break up fights, and comp or eject guests as you see fit.</li>
         <li>Happy guests build <b>reputation</b>. Reputation plus a classier room turns the dive into something better.</li>
       </ul>
       <div class="mbtns"><button class="go" data-act="close">Let's see the damage</button></div>`);
@@ -550,8 +627,10 @@ export function createUI(app) {
         <li><b>Build</b> — stools next to the counter become bar stools. Everyone needs somewhere to sit; a full bar turns people away.</li>
         <li><b>Renovate</b> — floors, walls, a better sign, and eventually knocking through to next door.</li>
         <li><b>Class + Reputation</b> unlock the next tier: new drinks, new furniture, richer (and stranger) guests.</li>
+        <li><b>At night</b> it is still your bar — buy the room a round, break up a fight by clicking it, or tap a guest to comp them a drink or throw them out.</li>
+        <li><b>Closing time</b> tells you what guests grumbled about. Fix the top complaint and tomorrow goes better.</li>
       </ul>
-      <p class="muted">Drag to pan · scroll to zoom · click people and furniture · <kbd>Space</kbd> pause · <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> speed · <kbd>R</kbd> rotate · <kbd>Esc</kbd> cancel · <kbd>F</kbd> re-centre</p>
+      <p class="muted">Drag to pan · scroll or pinch to zoom · click people and furniture · <kbd>Space</kbd> pause · <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> speed · <kbd>H</kbd> round on the house · <kbd>B</kbd> break up a fight · <kbd>R</kbd> rotate · <kbd>Esc</kbd> cancel · <kbd>F</kbd> re-centre</p>
       <div class="mbtns"><button class="go" data-act="close">Got it</button></div>`);
   }
 
@@ -586,7 +665,7 @@ export function createUI(app) {
   function enter() {
     el.title.classList.add('hidden'); el.title.innerHTML = '';
     el.hud.classList.remove('hidden'); el.panel.classList.remove('hidden');
-    buildHud(); lastCash = null; nightBuilt = false;
+    buildHud(); lastCash = null; lastDay = ''; nightBuilt = false;
     refresh();
   }
 

@@ -11,7 +11,8 @@ import { buildGrid, findPath, canPlace, canPlaceWall, PAD } from './grid.js';
 import { EVENTS, EVENT_BY_ID } from './events.js';
 
 export const SAVE_VERSION = 1;
-const RENT_TIER = [1, 1.6, 2.6, 4, 6];
+const RENT_TIER = [1, 1.4, 2.0, 2.9, 4.0];
+const EVENT_TIER = [1, 1.6, 2.6, 4, 6];   // event costs and rewards keep pace with the till
 const MAKE_TIME = { shot: 2.2, pint: 3.0, rocks: 2.8, wine: 3.0, cocktail: 4.4, flute: 3.2, weird: 4.0 };
 const speedMult = (s) => 0.55 + 0.15 * s;
 
@@ -24,7 +25,7 @@ export function newGame(seedStr) {
   const L = Gen.genLayout(rng);
   const g = {
     v: SAVE_VERSION, seedStr: String(seedStr), barName, hood,
-    day: 1, phase: 'day', cash: 380, rep: 6, tier: 0,
+    day: 1, phase: 'day', cash: 450, rep: 6, tier: 0,
     room: L.room, items: L.items, wallItems: L.wallItems, nextUid: L.nextUid,
     problems: L.problems, leak: L.leak,
     floor: 'concrete', wall: 'plaster', sign: 'flicker', expansion: 0,
@@ -32,7 +33,7 @@ export function newGame(seedStr) {
     staff: [Gen.genOwner(rng)], nextStaffId: 2, candidates: [], pendingCands: [],
     regulars: [], forecast: null, booking: 'none',
     night: null, summary: null, history: [], goals: {}, flags: {}, loan: null,
-    eventSeen: {}, opex: 0, best: { take: 0 }, won: false, over: null, notice: null,
+    eventSeen: {}, opex: 0, best: { take: 0 }, won: false, over: null, notice: null, autoPrice: true,
   };
   for (const id of DRINK_IDS) { g.stock[id] = 0; g.prices[id] = DRINKS[id].base; g.menu[id] = true; }
   g.stock.swill = 30; g.stock.shot = 12; g.stock.whiskey = 8;
@@ -40,6 +41,7 @@ export function newGame(seedStr) {
   g.forecast = { dow: 0, weather: 'clear', special: null };
   g.candidates = Gen.genCandidates(rng, 0);
   g.rng = rng;
+  syncPrices(g);
   return g;
 }
 
@@ -109,13 +111,14 @@ export function derived(g) {
   let freeTiles = 0;
   for (let i = 0; i < G.reach.length; i++) freeTiles += G.reach[i];
   const seats = G.seats.length;
-  const standing = Math.floor(freeTiles / 7);
+  const standing = Math.floor(freeTiles / 6);
   const lanes = G.bars.reduce((s, b) => s + b.lanes.length, 0);
   return {
     decor: Math.round(decor), vibe: clamp(Math.round(vibe), 0, 100), clean, cls: Math.max(0, Math.round(decor + clean * 20)),
     seats, standing, capacity: seats + standing, lanes, tidy: Math.min(0.5, tidy),
     music: hasItem(g, 'jukebox'), stage: hasItem(g, 'stage'), dance: hasItem(g, 'dance'), tv: hasItem(g, 'tv'), mop: hasItem(g, 'mop'),
     wcs: G.wcs.length, barSeats: G.seats.filter((s) => s.kind === 'bar').length,
+    blocked: G.blocked, unstaffed: G.bars.filter((b) => !b.lanes.length).length,
   };
 }
 
@@ -190,8 +193,27 @@ export function buyStock(g, id, n) {
   return OK;
 }
 
+/** Setting a price by hand takes the menu off the going rate. */
 export function setPrice(g, id, p) {
   g.prices[id] = clamp(Math.round(p), 1, 99);
+  g.autoPrice = false;
+}
+
+/** What a guest of ordinary means thinks a drink is worth in this room. */
+export function fairPrice(g, id, d = derived(g)) {
+  return clamp(Math.round(DRINKS[id].base * TIERS[g.tier].will * (1 + d.vibe / 300)), 1, 99);
+}
+
+/** While the menu follows the going rate, prices track the room as it improves. */
+export function syncPrices(g, d) {
+  if (!g.autoPrice) return;
+  d = d || derived(g);
+  for (const id of DRINK_IDS) g.prices[id] = fairPrice(g, id, d);
+}
+
+export function setAutoPrice(g, on) {
+  g.autoPrice = !!on;
+  syncPrices(g);
 }
 
 export function placeItem(g, type, x, y, rot) {
@@ -387,6 +409,7 @@ export function startNight(g) {
   dirty(g);
   const G = grid(g);
   const d = derived(g);
+  syncPrices(g, d);
   const { mod, expected, booking } = nightMods(g, d);
   const bk = BOOKINGS[booking];
   g.cash -= bk.cost; g.opex += bk.cost;
@@ -400,7 +423,7 @@ export function startNight(g) {
     patrons: [], staff: [], orders: [], brawls: [], decals: [], floats: [], log: [], queue: [],
     nextId: 1, spawnAcc: rng.float(0.2, 0.9), acc: 0, tickN: 0, standing: new Set(), reserved: new Set(),
     stats: { revenue: 0, tips: 0, fees: 0, eventCash: 0, drinks: 0, guests: 0, served: 0, turned: 0, full: 0, walked: 0,
-      moodSum: 0, moodN: 0, brawls: 0, damages: 0, peak: 0, byDrink: {}, newRegulars: [], lostRegulars: [], outOf: {} },
+      moodSum: 0, moodN: 0, brawls: 0, damages: 0, peak: 0, byDrink: {}, newRegulars: [], lostRegulars: [], outOf: {}, gripes: {}, rounds: 0 },
     repStart: g.rep, event: null, eventTimes: [], closing: false, lastCalled: false, flags: {},
     band: booking === 'band' ? Gen.genBandName(rng) : null,
     music: d.music || booking === 'band' || booking === 'dj' || booking === 'karaoke',
@@ -501,6 +524,14 @@ function float(n, x, y, text, color = '#ffe36a') {
 function bump(p, d) {
   p.bias += d;
   p.mood = clamp(p.mood + d, 0, 100);
+}
+
+/** Remember what a guest is unhappy about, so the summary can say why. One-off
+ *  annoyances add up; standing ones (no seat, the smell) count at their worst. */
+function gripe(p, key, amt, standing = false) {
+  if (!(amt > 0)) return;
+  const gr = p.gr || (p.gr = {});
+  gr[key] = standing ? Math.max(gr[key] || 0, amt) : (gr[key] || 0) + amt;
 }
 
 function addRep(g, d) {
@@ -687,7 +718,7 @@ function findSeat(g, p) {
     p.stand = tile; n.standing.add(tile.y * G.w + tile.x); p.state = 'toSeat';
     return;
   }
-  bump(p, -10);
+  bump(p, -10); gripe(p, 'seat', 10);
   leave(g, p, 'full');
 }
 
@@ -719,6 +750,7 @@ function decide(g, p) {
     if (p.had === 0) {
       bump(p, -12);
       const anyStock = DRINK_IDS.some((id) => g.menu[id] && g.stock[id] > 0);
+      gripe(p, anyStock ? 'price' : 'stock', 12);
       p.why = anyStock ? 'Nothing on the menu they wanted at that price.' : 'You had nothing to sell them.';
       if (!anyStock && !n.flags.dryLogged) { n.flags.dryLogged = true; log(g, 'You are completely out of drinks. People are staring at the empty shelves.', 'bad'); }
     }
@@ -728,7 +760,9 @@ function decide(g, p) {
   if (p.seat && p.seat.kind === 'bar' && p.seat.bar.staffed) return placeOrder(g, p, p.seat.bar, p.seat.ci, false);
   const bars = G.bars.filter((b) => b.staffed);
   if (!bars.length) return leave(g, p, 'nothing');
-  if (p.seat && n.servers > 0) {
+  // Table service, but only while the servers can keep up: with their hands
+  // full, a seated guest walks up to the bar like anyone else.
+  if (p.seat && n.servers > 0 && n.orders.filter((o) => o.remote).length < n.servers * 2) {
     const bar = bars.reduce((a, b) => (queueLen(n, a) <= queueLen(n, b) ? a : b));
     return placeOrder(g, p, bar, -1, true);
   }
@@ -773,7 +807,7 @@ function cancelOrder(g, p) {
 function giveUp(g, p) {
   const n = g.night;
   cancelOrder(g, p);
-  bump(p, -14);
+  bump(p, -14); gripe(p, 'wait', 14);
   emote(p, 'angry');
   if (p.had === 0) {
     n.stats.walked++;
@@ -815,9 +849,10 @@ function serve(g, o) {
   p.wc += 0.28;
   const w = p.wait;
   bump(p, w < 6 ? 5 : w < 14 ? 1 : -Math.min(18, (w - 14) * 0.9));
+  if (w >= 14) gripe(p, 'wait', Math.min(18, (w - 14) * 0.9) + 3);
   const r = price / willing(g, p, o.drink);
   if (r < 0.8) bump(p, 3);
-  else if (r > 1.05) bump(p, -Math.min(15, (r - 1) * 35));
+  else if (r > 1.05) { bump(p, -Math.min(15, (r - 1) * 35)); gripe(p, 'price', Math.min(15, (r - 1) * 35)); }
   p.wait = 0;
   p.emote = null;
   float(n, p.x, p.y, `+$${price}`);
@@ -885,7 +920,7 @@ function goWC(g, p) {
   const n = g.night, G = n.G;
   p.wc = 0;
   if (!G.wcs.length) {
-    bump(p, -8);
+    bump(p, -8); gripe(p, 'wc', 8);
     if (!n.flags.noWcLogged) { n.flags.noWcLogged = true; log(g, 'With no restroom, patrons are "stepping out to the alley". The alley is filing a complaint.', 'bad'); }
     p.state = 'think'; p.t = 0; p.delay = 1;
     return;
@@ -914,15 +949,23 @@ function leave(g, p, why) {
 function settle(g, p, why) {
   const n = g.night, a = ARCH[p.arch], rng = g.rng;
   p.settled = true;
-  if (p.spent > 0 && p.mood > 55) {
-    const tip = Math.round(p.spent * (0.04 + ((p.mood - 55) / 45) * 0.22) * a.tip * n.charm);
+  if (p.spent > 0 && p.mood > 50) {
+    const tip = Math.round(p.spent * (0.05 + ((p.mood - 50) / 50) * 0.3) * a.tip * n.charm);
     if (tip > 0) { g.cash += tip; n.stats.tips += tip; float(n, p.x, p.y, `tip $${tip}`, '#7dffb0'); }
   }
-  const thr = 40 + g.rep * 0.35;
+  // The bar a guest holds you to rises with your reputation, but word of a
+  // good night travels a little further than word of a bad one.
+  const thr = 38 + g.rep * 0.28;
   let d = ((p.mood - thr) / 50) * 0.5 * (a.repMult || 1);
+  if (d > 0) d *= 1.2;
   if (p.had === 0 && why !== 'closing') d = Math.min(d, -0.15);
   addRep(g, d);
   n.stats.moodSum += p.mood; n.stats.moodN++;
+  if (p.gr && p.mood < 62) {
+    let top = null, worst = 4.4;
+    for (const k in p.gr) if (p.gr[k] > worst) { worst = p.gr[k]; top = k; }
+    if (top) n.stats.gripes[top] = (n.stats.gripes[top] || 0) + 1;
+  }
   if (p.mood >= 72) emote(p, 'love', 3);
   else if (p.mood < 35) emote(p, 'angry', 3);
 
@@ -991,6 +1034,7 @@ function patronTick(g, n, p, dt) {
         const q = p.wcAt.def.wc;
         const a = ARCH[p.arch];
         bump(p, q < 0 ? (a.grime > 0.5 ? 2 : -6) : q > 0 ? 4 : 0);
+        if (q < 0 && a.grime <= 0.5) gripe(p, 'wc', 6);
         p.wcAt.users = Math.max(0, p.wcAt.users - 1);
         p.wcAt = null; p.hidden = false;
         goBack(g, p);
@@ -1009,6 +1053,7 @@ function patronTick(g, n, p, dt) {
 function bartenderTick(g, n, b, dt) {
   switch (b.state) {
     case 'idle': {
+      if (b.away > 0) { b.away -= dt; return; }
       const o = n.orders.find((q) => q.state === 'queued' && q.bar === b.bar);
       if (!o) return;
       o.state = 'making'; o.bt = b; b.order = o;
@@ -1046,14 +1091,14 @@ function bartenderTick(g, n, b, dt) {
         const i = n.orders.indexOf(o);
         if (i >= 0) n.orders.splice(i, 1);
         const p = o.p;
-        p.order = null; bump(p, -5); emote(p, 'sad');
+        p.order = null; bump(p, -5); gripe(p, 'stock', 5); emote(p, 'sad');
         if (!n.stats.outOf[o.drink]) { n.stats.outOf[o.drink] = true; log(g, `You have run out of ${DRINKS[o.drink].name}.`, 'bad'); }
         if (p.spot) { p.state = 'think'; p.t = 0; p.delay = 0.8; releaseSpot(p); goBackThink(g, p); } else { p.state = 'think'; p.t = 0; p.delay = 0.8; }
         return;
       }
       g.stock[o.drink]--;
       if (o.remote) {
-        o.state = 'ready';
+        o.state = 'ready'; o.readyAt = n.t;
         const c = b.bar.counters[o.ci2 ?? 0];
         o.cx = c.x; o.cy = c.y;
       } else serve(g, o);
@@ -1207,7 +1252,10 @@ function startBrawl(g, a, b) {
   log(g, `${a.name} and ${b.name} are having ${rng.pick(['a disagreement. With furniture', 'words. The words are fists', 'a robust exchange of views and stools', 'what the police would call "an incident"'])}.`, 'bad');
   for (const p of insideList(n)) {
     if (p === a || p === b) continue;
-    if (Math.hypot(p.x - br.x, p.y - br.y) < 3.5) bump(p, ARCH[p.arch].likesBrawl ? 4 : -6);
+    if (Math.hypot(p.x - br.x, p.y - br.y) < 3.5) {
+      bump(p, ARCH[p.arch].likesBrawl ? 4 : -6);
+      if (!ARCH[p.arch].likesBrawl) gripe(p, 'brawl', 6);
+    }
   }
   const hero = insideList(n).find((p) => ARCH[p.arch].hero && p !== a && p !== b);
   if (hero && rng.chance(0.75)) {
@@ -1222,7 +1270,7 @@ function endBrawl(g, br) {
   const i = n.brawls.indexOf(br);
   if (i >= 0) n.brawls.splice(i, 1);
   if (!br.stopped && !br.hero && rng.chance(0.45)) {
-    const dmg = Math.round(rng.int(15, 55) * (1 + g.tier * 0.6));
+    const dmg = Math.round(rng.int(10, 35) * (1 + g.tier * 0.6));
     n.stats.damages += dmg;
     log(g, `The fight burns itself out. A ${rng.pick(['stool', 'window', 'table leg', 'shelf', 'light fitting', 'load-bearing coaster'])} did not survive. ($${dmg} in repairs)`, 'bad');
   }
@@ -1257,6 +1305,15 @@ function forceBrawl(g) {
   const n = g.night;
   const cands = g.rng.shuffle(insideList(n).filter((p) => !p.hidden && CALM.includes(p.state)));
   if (cands.length >= 2) startBrawl(g, cands[0], cands[1]);
+}
+
+/** Start a fight on demand (tests and the debug console). Returns it, or null if nobody is free to brawl. */
+export function debugBrawl(g) {
+  const n = g.night;
+  if (!n) return null;
+  const had = n.brawls.length;
+  forceBrawl(g);
+  return n.brawls.length > had ? n.brawls[n.brawls.length - 1] : null;
 }
 
 const ANTICS = {
@@ -1388,7 +1445,7 @@ function anticTick(g, n) {
 // ───────────────────────── night: events ─────────────────────────
 
 // Event money is written for the dive-bar days and grows with the bar.
-const eventScale = (g) => RENT_TIER[g.tier];
+const eventScale = (g) => EVENT_TIER[g.tier];
 const scaleMoney = (g, s) => (eventScale(g) === 1 ? s : String(s).replace(/\$(\d+)/g, (m, d) => '$' + Math.round(+d * eventScale(g))));
 
 function makeApi(g) {
@@ -1481,6 +1538,99 @@ export function resolveEvent(g, i) {
   return OK;
 }
 
+// ───────────────────────── night: the owner's hand ─────────────────────────
+// The night mostly runs itself, but it is your bar: you can stand a round,
+// wade into a fight, slide someone a free one, or show someone the door.
+
+const openNight = (g) => (g.phase === 'night' && g.night && !g.night.closing && !g.night.event ? g.night : null);
+
+export function roundCost(g) {
+  const n = g.night;
+  return n ? Math.max(5, Math.round(insideList(n).length * 2 * eventScale(g))) : 0;
+}
+
+/** Seconds until the next round can be bought (0 when ready). */
+export function roundWait(g) {
+  const n = g.night;
+  return n ? Math.max(0, (n.roundAt || 0) - n.t) : 0;
+}
+
+export function buyRound(g) {
+  const n = openNight(g);
+  if (!n) return fail('The bar is not open');
+  const inside = insideList(n).filter((p) => p.state !== 'brawl');
+  if (inside.length < 2) return fail('Nobody here to treat');
+  if (roundWait(g) > 0) return fail('They are still on the last one');
+  const cost = roundCost(g);
+  if (g.cash < cost) return fail('Not enough cash');
+  g.cash -= cost; n.stats.eventCash -= cost; n.stats.rounds++;
+  n.roundAt = n.t + 45;
+  for (const p of inside) { bump(p, 8); emote(p, 'love', 2.2); if (p.state === 'wait') p.wait = Math.max(0, p.wait - 6); }
+  const ow = n.staff.find((a) => a.st.owner);
+  if (ow) float(n, ow.x, ow.y, `-$${cost}`, '#ff9c8a');
+  log(g, g.rng.pick([
+    `"This one is on the house!" The room cheers. Your wallet does not. (-$${cost})`,
+    `You ring the bell and stand a round. For ninety seconds, everyone loves you. (-$${cost})`,
+    `A round on the house. Someone starts a chant with your name in it, slightly wrong. (-$${cost})`,
+  ]), 'good');
+  return OK;
+}
+
+/** Step in personally. Quick, and nothing gets broken, but nobody is pouring while you do it. */
+export function breakUp(g, br) {
+  const n = openNight(g);
+  if (!n || !n.brawls.includes(br)) return fail('No fight to stop');
+  if (br.stopped || br.hero) return fail('Already being handled');
+  br.stopped = true; br.owner = true;
+  br.dur = Math.min(br.dur, br.t + 1.2);
+  const ow = n.staff.find((a) => a.st.owner);
+  if (ow) { ow.away = 5; float(n, ow.x, ow.y, 'OI!', '#ffb36a'); }
+  for (const p of insideList(n)) if (p !== br.a && p !== br.b && Math.hypot(p.x - br.x, p.y - br.y) < 3.5) bump(p, 2);
+  log(g, g.rng.pick([
+    'You vault the bar, more or less, and get between them. "Not in my bar. Outside is right there."',
+    'You wade in with the house voice. The fight remembers it has somewhere else to be.',
+    'You separate them with a bar towel and a look. Nothing got broken, except the mood.',
+  ]), 'good');
+  return OK;
+}
+
+const compDrink = (g) => DRINK_IDS.filter((id) => g.menu[id] && g.stock[id] > 0).sort((a, b) => DRINKS[a].cost - DRINKS[b].cost)[0];
+
+/** Can this guest be offered one on the house, and what would it be? */
+export function compFor(g, p) {
+  const n = openNight(g);
+  if (!n || !p || p.gone || !p.inside || p.comped || p.state === 'leave' || p.state === 'brawl') return null;
+  return compDrink(g) || null;
+}
+
+export function comp(g, p) {
+  const id = compFor(g, p);
+  if (!id) return fail(p && p.comped ? 'One freebie per guest' : 'Nothing to give them');
+  g.stock[id]--;
+  p.comped = true;
+  bump(p, 12); emote(p, 'love', 3);
+  if (p.state === 'wait') p.wait = Math.max(0, p.wait - 10);
+  if (p.gr) for (const k of ['wait', 'price', 'stock']) if (p.gr[k]) p.gr[k] *= 0.4;
+  float(g.night, p.x, p.y, 'on the house', '#ffd27a');
+  log(g, `You slide ${p.name} a ${DRINKS[id].name} on the house. ${g.rng.pick(['Grudges are suspended.', 'They decide you are all right.', 'It is received like a peace treaty.', 'They raise it at you across the room.'])}`, 'good');
+  return OK;
+}
+
+export function eject(g, p) {
+  const n = openNight(g);
+  if (!n || !p || p.gone || !p.inside || p.state === 'leave') return fail('They are already gone');
+  if (p.state === 'brawl') return fail('Break up the fight first');
+  const trouble = p.mood < 35 || (p.rowdy > 0.5 && p.had >= 2);
+  bump(p, n.bouncer ? -10 : -16);
+  for (const q of insideList(n)) {
+    if (q === p || Math.hypot(q.x - p.x, q.y - p.y) > 3.5) continue;
+    bump(q, trouble ? 2 : -3);
+  }
+  log(g, `${n.bouncer ? `${n.bouncer.name} walks` : 'You walk'} ${p.name} to the door. ${trouble ? g.rng.pick(['The room exhales.', 'Nobody argues.', 'Somebody claps, once.']) : g.rng.pick(['People wonder what they did.', 'It was not a popular decision.', 'The room goes a little quiet.'])}`, trouble ? 'info' : 'bad');
+  leave(g, p, 'ejected');
+  return OK;
+}
+
 export function dismissEvent(g) {
   if (g.night && g.night.event && g.night.event.result) g.night.event = null;
 }
@@ -1499,18 +1649,21 @@ export function debugFireEvent(g, id) {
 
 function moodTick(g, n, p) {
   const a = ARCH[p.arch], d = n.d;
-  let target = 50 + clamp((d.vibe + n.mod.vibe - a.expect) * 0.5, -25, 20) + n.mod.mood + p.bias;
+  let target = 51 + clamp((d.vibe + n.mod.vibe - a.expect) * 0.5, -25, 20) + n.mod.mood + p.bias;
   const { w, grime } = g.room;
   const tx = clamp(Math.floor(p.x), 0, w - 1), ty = clamp(Math.floor(p.y), 0, g.room.h - 1);
   const gl = grime[ty * w + tx] * 0.6 + n.avgGrime * 0.4;
   target += a.grime >= 0 ? gl * a.grime * 15 : gl * a.grime * 45;
+  if (a.grime < 0) gripe(p, 'grime', -gl * a.grime * 45, true);
+  const short = a.expect - (d.vibe + n.mod.vibe);
+  if (short > 0) gripe(p, 'vibe', Math.min(25, short * 0.5), true);
   if (p.seat && p.sitting) target += 4 + p.seat.comfort;
-  else if (!p.seat) target -= 8;
+  else if (!p.seat) { target -= 6; gripe(p, 'seat', 6, true); }
   if (p.drink) target += 8;
-  if (g.problems.smell && a.grime < 0.25) target -= 6;
+  if (g.problems.smell && a.grime < 0.25) { target -= 6; gripe(p, 'smell', 6, true); }
   if (n.music) target += 3;
   if (p.state === 'wait' && p.wait > 8) target -= (p.wait - 8) * 1.2;
-  if (n.crowded) target += a.likesBrawl ? 2 : -4;
+  if (n.crowded) { target += a.likesBrawl ? 2 : -4; if (!a.likesBrawl) gripe(p, 'crowd', 4.5, true); }
   p.mood = clamp(p.mood + (target - p.mood) * 0.06, 0, 100);
   p.bias *= 0.996;
 }
@@ -1523,6 +1676,10 @@ function halfSecond(g, n) {
   for (const p of ins) moodTick(g, n, p);
   if (n.tickN % 2) return;
   // once a second
+  // a drink left sitting on the bar gets collected by whoever ordered it
+  for (const o of n.orders.slice()) {
+    if (o.state === 'ready' && !o.sv && n.t - o.readyAt > 5 && !o.p.gone && o.p.state === 'wait') serve(g, o);
+  }
   n.d = derived(g);
   const rng = g.rng;
   if (!n.closing) { maybeBrawl(g, n); anticTick(g, n); }
@@ -1646,11 +1803,13 @@ function finishNight(g) {
     newRegulars: s.newRegulars, lostRegulars: s.lostRegulars, notes, highlights: picks,
     tierUp: newTier > oldTier ? newTier : null, won: newTier > oldTier && newTier === TIERS.length - 1,
     byDrink: s.byDrink, band: n.band,
+    gripes: Object.entries(s.full ? { ...s.gripes, full: s.full } : s.gripes).sort((a, b) => b[1] - a[1]).slice(0, 4),
     goals: [],
   };
   g.night = null;
   g.phase = 'summary';
   dirty(g);
+  syncPrices(g);
   g.summary.goals = checkGoals(g).map((gl) => ({ text: gl.text, reward: gl.reward }));
 }
 
@@ -1699,9 +1858,9 @@ export function nextDay(g) {
   }
   if (g.cash < 0) {
     if (!g.loan) {
-      g.loan = { owed: 800, due: g.day + 7 };
-      g.cash += 600;
-      g.notice = { title: 'A Loan Shark', portrait: 'shark', text: 'You are broke. As you stare at the empty till, a great white shark in a pinstripe suit lets himself in. "Finley Carcharias. Friends call me The Fin." He puts $600 on the bar. "Eight hundred back, a week from today. I do not do extensions. I do do aquariums." You have the money before you have agreed to anything.' };
+      g.loan = { owed: 850, due: g.day + 10 };
+      g.cash += 700;
+      g.notice = { title: 'A Loan Shark', portrait: 'shark', text: 'You are broke. As you stare at the empty till, a great white shark in a pinstripe suit lets himself in. "Finley Carcharias. Friends call me The Fin." He puts $700 on the bar. "Eight-fifty back, ten days from today. I do not do extensions. I do do aquariums." You have the money before you have agreed to anything.' };
     } else {
       g.over = { reason: 'broke', day: g.day };
       g.phase = 'over';

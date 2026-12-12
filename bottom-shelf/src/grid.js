@@ -98,7 +98,7 @@ export function buildGrid(g) {
       if (c.x >= 0 && c.y >= 0 && c.x < w && c.y < h) cells[c.y * w + c.x] = { it, c };
     }
   }
-  const G = { w, h, doorX, cells, seats: [], bars: [], spots: [], funs: [], wcs: [], reach: new Uint8Array(w * h) };
+  const G = { w, h, doorX, cells, seats: [], bars: [], spots: [], funs: [], wcs: [], blocked: 0, reach: new Uint8Array(w * h) };
   const free = (x, y) => x >= 0 && y >= 0 && x < w && y < h && (!cells[y * w + x] || cells[y * w + x].c.t === 'f');
   G.free = free;
 
@@ -153,7 +153,7 @@ export function buildGrid(g) {
         }
       } else if (def.draw === 'couch') seat.kind = 'lounge';
       seat.ok = nearReach(c.x, c.y);
-      if (seat.ok) G.seats.push(seat);
+      if (seat.ok) G.seats.push(seat); else G.blocked++;
     }
   }
   G.seats.forEach((s, i) => { s.id = i; });

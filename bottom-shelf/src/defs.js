@@ -254,10 +254,10 @@ export const PROBLEMS = {
 // ───────────────────────── staff ─────────────────────────
 
 export const ROLES = {
-  bartender: { name: 'Bartender', icon: '🍸', base: 46, desc: 'Makes drinks. Speed is everything; charm earns tips.' },
-  server: { name: 'Server', icon: '🧾', base: 38, desc: 'Brings drinks to tables so patrons stay seated and happy.' },
-  bouncer: { name: 'Bouncer', icon: '🛡️', base: 44, desc: 'Turns away trouble at the door and ends brawls fast.' },
-  janitor: { name: 'Janitor', icon: '🧹', base: 34, desc: 'Fights the grime all night. The grime fights back.' },
+  bartender: { name: 'Bartender', icon: '🍸', base: 36, desc: 'Makes drinks. Speed is everything; charm earns tips.' },
+  server: { name: 'Server', icon: '🧾', base: 30, desc: 'Brings drinks to tables so patrons stay seated and happy.' },
+  bouncer: { name: 'Bouncer', icon: '🛡️', base: 34, desc: 'Turns away trouble at the door and ends brawls fast.' },
+  janitor: { name: 'Janitor', icon: '🧹', base: 26, desc: 'Fights the grime all night. The grime fights back.' },
 };
 
 // ───────────────────────── patron archetypes ─────────────────────────

@@ -38,6 +38,7 @@ body.placing #scene { cursor: crosshair; }
 .brand .bt { font-size: 11px; color: var(--cyan); text-transform: uppercase; letter-spacing: 0.12em; margin-top: 3px; white-space: nowrap; }
 .stats { display: flex; gap: 20px; align-items: center; margin-left: auto; }
 .st label { display: block; font-size: 10px; text-transform: uppercase; letter-spacing: 0.1em; color: var(--muted); }
+.st { white-space: nowrap; }
 .st b { font-size: 17px; font-variant-numeric: tabular-nums; }
 .st .row { display: flex; align-items: center; gap: 8px; }
 .st.rep .meter { width: 90px; }
@@ -48,10 +49,10 @@ body.placing #scene { cursor: crosshair; }
 @keyframes up { 30% { color: var(--green); transform: scale(1.14); } }
 @keyframes down { 30% { color: var(--red); transform: scale(0.94); } }
 #h-clock { color: var(--cyan); }
-.ctl { display: flex; gap: 6px; align-items: center; margin-right: calc(var(--panel-w) - 8px); }
+.ctl { display: flex; gap: 6px; align-items: center; flex: none; margin-right: calc(var(--panel-w) - 8px); }
 .ctl button, .speed button { height: 32px; min-width: 34px; padding: 0 9px; border-radius: 8px; border: 1px solid var(--line); background: rgba(255, 255, 255, 0.06); font-weight: 600; }
 .ctl button:hover { background: rgba(255, 255, 255, 0.14); }
-.speed { display: flex; gap: 0; margin-right: 6px; }
+.speed { display: flex; gap: 0; flex: none; margin-right: -10px; }
 .ctl button.dim { opacity: 0.4; filter: grayscale(1); }
 .speed button { border-radius: 0; margin-left: -1px; }
 .speed button:first-child { border-radius: 8px 0 0 8px; margin-left: 0; }
@@ -169,6 +170,8 @@ body.placing #scene { cursor: crosshair; }
 .item.poor .cost { color: var(--red); }
 .item .tags { min-height: 15px; }
 .item.locked img, .item.locked .nm, .item.locked .cost, .item.locked .tags { opacity: 0.3; }
+.item img { margin: -6px 0 -4px; max-width: 100%; height: auto; }
+.item.locked .tags { visibility: hidden; }
 .item .lock { position: absolute; inset: auto 4px 6px; font-size: 10px; color: var(--muted); }
 .placing { border-color: var(--pink); }
 
@@ -202,6 +205,19 @@ body.placing #scene { cursor: crosshair; }
 .lg.bad { border-color: var(--red); }
 .lg.weird { border-color: var(--pink); background: rgba(255, 95, 162, 0.06); }
 @keyframes slide { from { opacity: 0; transform: translateY(-6px); } }
+
+.card.own .opts { margin-bottom: 6px; }
+.card.own .opt { width: 100%; }
+.card.own .opt .txt { flex: 1; }
+.opt.fight { border-color: var(--red); background: rgba(255, 107, 107, 0.14); animation: alarm 0.9s infinite; }
+.opt.fight:hover:not(:disabled) { background: rgba(255, 107, 107, 0.28); }
+@keyframes alarm { 50% { box-shadow: 0 0 0 3px rgba(255, 107, 107, 0.35); } }
+.opt.auto { width: 100%; margin-bottom: 8px; }
+.opt.auto .txt { flex: 1; }
+.gripes { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 6px; }
+.gripes li { display: flex; gap: 12px; align-items: center; padding: 7px 12px; border-radius: 10px; background: rgba(255, 212, 90, 0.07); border: 1px solid rgba(255, 212, 90, 0.22); }
+.gripes b { font: 22px/1 var(--display); color: var(--gold); min-width: 26px; text-align: center; }
+.gripes small { display: block; color: var(--muted); font-size: 12px; margin-top: 1px; }
 
 /* inspector card + hint */
 #card { position: fixed; left: 14px; bottom: 14px; width: 330px; z-index: 4; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 12px; backdrop-filter: blur(10px); box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5); }
@@ -280,12 +296,38 @@ body.placing #scene { cursor: crosshair; }
 @media (max-width: 860px) {
   :root { --panel-w: 0px; }
   #panel { top: auto; left: 0; width: 100%; height: 46vh; border-left: 0; border-top: 1px solid var(--line); }
-  .ctl { margin-right: 0; }
-  .brand .bt, .st.rep .meter { display: none; }
-  .stats { gap: 12px; }
-  #card { bottom: calc(46vh + 10px); }
-  #hint { bottom: calc(46vh + 10px); left: 50%; }
-  #toasts { left: 50%; }
+  /* two rows: name and buttons on top, the numbers and the clock below */
+  #hud { height: auto; display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: 'brand ctl' 'stats speed'; gap: 5px 10px; padding: 6px 10px 7px; }
+  .brand { grid-area: brand; }
+  .brand .bn { max-width: none; font-size: 19px; }
+  .ctl { grid-area: ctl; margin-right: 0; justify-self: end; }
+  .stats { grid-area: stats; min-width: 0; margin-left: 0; gap: 16px; justify-content: flex-start; }
+  .speed { grid-area: speed; margin-right: 0; justify-self: end; }
+  .brand .bt, .st.rep .meter, .st label .lng { display: none; }
+  .st b { font-size: 15px; }
+  .ctl button, .speed button { height: 30px; min-width: 32px; padding: 0 7px; }
+  #card { bottom: calc(46vh + 10px); max-width: calc(100vw - 20px); left: 10px; }
+  #hint { bottom: calc(46vh + 10px); left: 50%; max-width: 94vw; white-space: normal; text-align: center; border-radius: 14px; }
+  #toasts { left: 50%; top: 96px; }
+  .toast { max-width: 92vw; }
   .logo { font-size: 60px; }
   .cols { grid-template-columns: 1fr; }
+}
+
+@media (max-width: 480px) {
+  .stats { gap: 10px; }
+  body.night .st .dow { display: none; }
+  .st label { font-size: 9px; letter-spacing: 0.06em; }
+  .st b { font-size: 14px; }
+  .speed button { min-width: 29px; padding: 0 5px; }
+  .tabs button { font-size: 10px; }
+  .box { padding: 16px 14px; }
+  .box h2 { font-size: 22px; }
+  .ev-head .face { width: 64px; height: 64px; }
+  .grid { gap: 5px; }
+  /* drinks: name on its own line, the controls underneath */
+  .drink { grid-template-columns: 30px 1fr auto auto auto; row-gap: 4px; }
+  .drink .dn { grid-column: 2 / -1; }
+  .drink .stock { grid-column: 2; justify-self: start; display: flex; align-items: baseline; gap: 4px; }
+  .drink.locked .dn { grid-column: 2; }
 }

@@ -23,9 +23,10 @@ npm run dev        # → http://localhost:5173
 
 `npm run build` writes a static site to `dist/`; `npm run preview` serves it.
 
-**Controls:** drag to pan · scroll to zoom · click people and furniture ·
-`Space` pause · `1` `2` `3` speed · `R` rotate · `M` move · `Esc` cancel ·
-`F` re-centre. The ✨ button in the top bar switches the expensive lighting
+**Controls:** drag to pan · scroll or pinch to zoom · click people and
+furniture · `Space` pause · `1` `2` `3` speed · `H` round on the house ·
+`B` break up a fight · `R` rotate · `M` move · `Esc` cancel · `F` re-centre.
+It plays on a phone too: the panel becomes a bottom sheet. The ✨ button in the top bar switches the expensive lighting
 (bloom and colour grade) off and on; the game also turns it off by itself if
 frames are running slow.
 
@@ -41,11 +42,16 @@ the forecast for the weather and the day of the week.
 **By night you watch.** Guests arrive, queue, find a seat, order, drink,
 tip, dance, start fights and leave — each with a mood you can click on to
 read. Two or three times a night something *happens* and you pick how to
-handle it. At closing time you get the books.
+handle it. It is still your bar, though: buy the room a round, wade into a
+fight before the furniture suffers, slip a sulking guest one on the house,
+or show a troublemaker the door.
+
+**At closing time you get the books** — and a list of what guests grumbled
+about (the wait, the prices, the smell), each with a hint at the fix.
 
 | System | What you manage |
 | --- | --- |
-| **Drinks** | 12 drinks across beer, spirits, wine, cocktails and things that glow. Stock, prices, and what is on the menu — charge too much for the crowd and they sulk |
+| **Drinks** | 12 drinks across beer, spirits, wine, cocktails and things that glow. Stock, prices, and what is on the menu — charge too much for the crowd and they sulk. Prices follow the going rate until you decide you know better |
 | **Floor** | 45 pieces of furniture and decor on a grid: bars, stools, booths, pool tables, jukeboxes, a stage, wall art, lighting. Layout matters — guests path around it and need a seat |
 | **Staff** | You tend bar yourself. Hire bartenders, servers, bouncers and janitors, each with speed, charm, grit and a wage. Not all applicants are human |
 | **Upkeep** | Grime builds every night; leaks, flickering signs and worse turn up on their own |
@@ -73,7 +79,7 @@ The game saves itself to the browser every morning and after every change.
 
 ```sh
 npm run lint       # ESLint
-npm test           # Vitest: generation, layout, the night sim, saves, every character pose
+npm test           # Vitest: generation, layout, the night sim, owner actions, balance guards, saves, every character pose
 npm run build      # production build
 npm run test:e2e   # Playwright: boots the build and plays a full night
 ```

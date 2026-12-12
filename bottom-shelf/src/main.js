@@ -61,7 +61,8 @@ function layout() {
   const wide = R.W > 860;
   const pw = wide ? ui.el.panel.offsetWidth : 0;
   const ph = wide ? 0 : ui.el.panel.offsetHeight;
-  R.setView(0, 56, R.W - pw, R.H - 56 - ph);
+  const hh = ui.el.hud.offsetHeight || 56;
+  R.setView(0, hh, R.W - pw, R.H - hh - ph);
 }
 function recenter() { layout(); app.R.fit(app.g || app.attract); }
 window.addEventListener('resize', () => { const g = app.g || app.attract; layout(); if (g) app.R.fit(g); });
@@ -107,7 +108,7 @@ function enterGame(g) {
   Sound.setAmbience({ music: false, crowd: 0 });
 }
 
-function changed() { save(); ui.refresh(); }
+function changed() { Game.syncPrices(app.g); save(); ui.refresh(); }
 
 function openDoors(force) {
   const g = app.g;
@@ -177,6 +178,21 @@ const ACTS = {
   buy(d) { if (fail(Game.buyStock(app.g, d.id, +d.n))) { Sound.sfx('cash'); changed(); } },
   price(d) { Game.setPrice(app.g, d.id, app.g.prices[d.id] + +d.d); changed(); },
   'menu-toggle'(d) { app.g.menu[d.id] = !app.g.menu[d.id]; changed(); },
+  'auto-price'() {
+    Game.setAutoPrice(app.g, !app.g.autoPrice);
+    ui.toast(app.g.autoPrice ? 'Prices now follow the going rate.' : 'Prices are yours to set. Try not to get greedy.', 'info');
+    changed();
+  },
+  round() { if (fail(Game.buyRound(app.g))) { Sound.sfx('cash'); ui.tick(); } },
+  breakup() { breakUpFight(); },
+  comp() {
+    const a = app.findActor(app.state.selActor);
+    if (a && a.isPatron && fail(Game.comp(app.g, a))) { Sound.sfx('good'); ui.tick(); }
+  },
+  eject() {
+    const a = app.findActor(app.state.selActor);
+    if (a && a.isPatron && fail(Game.eject(app.g, a))) { Sound.sfx('place'); ui.tick(); }
+  },
   hire(d) { if (fail(Game.hire(app.g, +d.i))) { Sound.sfx('good'); changed(); } },
   fire(d) { if (fail(Game.fire(app.g, +d.id))) changed(); },
   pick(d) {
@@ -220,6 +236,18 @@ document.addEventListener('click', (e) => {
   const fn = ACTS[t.dataset.act];
   if (fn) { if (!['buy', 'price', 'ev'].includes(t.dataset.act)) Sound.sfx('click'); fn(t.dataset, t); }
 });
+
+/** Wade into a fight: the one a clicked guest is in, or else the first one nobody is handling. */
+function breakUpFight(actor) {
+  const n = app.g && app.g.night;
+  if (!n) return false;
+  const br = actor ? n.brawls.find((b) => b.a === actor || b.b === actor) : n.brawls.find((b) => !b.stopped && !b.hero);
+  if (!br || br.stopped || br.hero) return false;
+  if (!fail(Game.breakUp(app.g, br))) return false;
+  Sound.sfx('good');
+  ui.tick();
+  return true;
+}
 
 function moveSelected() {
   const s = app.state.sel;
@@ -299,6 +327,7 @@ function clickScene() {
     return;
   }
   const a = app.R.actorAt(app.mouse.x, app.mouse.y);
+  if (a && a.isPatron && a.state === 'brawl' && breakUpFight(a)) return;
   if (a) { st.selActor = a.id; st.sel = null; ui.refresh(); return; }
   const hit = g.phase === 'day' ? app.R.itemAt(g, app.mouse.x, app.mouse.y) : null;
   st.selActor = null;
@@ -371,6 +400,8 @@ window.addEventListener('keydown', (e) => {
     else if (k === '1') ACTS.speed({ v: 1 });
     else if (k === '2') ACTS.speed({ v: 2 });
     else if (k === '3') ACTS.speed({ v: 4 });
+    else if (k === 'b') breakUpFight();
+    else if (k === 'h') ACTS.round();
     return;
   }
   if (g.phase !== 'day') return;

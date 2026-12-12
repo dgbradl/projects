@@ -295,7 +295,7 @@ export function genForecast(rng, day, tier) {
 
 /** Generate the dive you inherit: an 8x6 room, a sad bar, and several problems. */
 export function genLayout(rng) {
-  for (let attempt = 0; attempt < 50; attempt++) {
+  for (let attempt = 0; attempt < 200; attempt++) {
     const L = tryLayout(rng);
     if (L) return L;
   }
@@ -372,6 +372,9 @@ function tryLayout(rng) {
   // everything must still be reachable from the door
   const G = buildGrid(g);
   if (G.seats.length < 4 || !G.wcs.length || G.spots.length + G.seats.filter((s) => s.kind === 'bar').length < 3) return null;
+  // ...and no furniture may wall off part of the floor, or box in a seat
+  if (G.blocked) return null;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (G.free(x, y) && !G.reach[y * w + x]) return null;
 
   // grime: uniformly bad, with a few spots that are worse
   const grime = [];

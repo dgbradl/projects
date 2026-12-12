@@ -186,6 +186,181 @@ describe('nights', () => {
   });
 });
 
+/** Open the doors and run until at least `k` guests are inside, waving events through. */
+function openUntil(g, k) {
+  Game.startNight(g);
+  for (let i = 0; i < 4000 && g.phase === 'night'; i++) {
+    const n = g.night;
+    if (n.event) { if (!n.event.result) Game.resolveEvent(g, 0); Game.dismissEvent(g); }
+    Game.tick(g, 0.05);
+    if (g.phase === 'night' && g.night.patrons.filter((p) => p.inside && !p.gone && p.state !== 'leave').length >= k) return g.night;
+  }
+  return null;
+}
+const inside = (n) => n.patrons.filter((p) => p.inside && !p.gone && p.state !== 'leave');
+
+describe('balance and fairness', () => {
+  it('never generates a room where furniture walls off part of the floor', () => {
+    for (let i = 0; i < 300; i++) {
+      const g = Game.newGame(`walls-${i}`);
+      const G = Game.grid(g);
+      for (let y = 0; y < G.h; y++) for (let x = 0; x < G.w; x++) if (G.free(x, y)) expect(G.reach[y * G.w + x], `walls-${i} @${x},${y}`).toBe(1);
+      expect(Game.derived(g).blocked).toBe(0);
+      expect(Game.derived(g).capacity).toBeGreaterThanOrEqual(8);
+    }
+  });
+
+  it('hiring a server does not make service slower', () => {
+    const pour = (withServer) => {
+      let drinks = 0, walked = 0;
+      for (const seed of ['demo', 'neon-moth-88', 'x', 'busy-1', 'busy-2', 'busy-3']) {
+        const g = Game.newGame(seed);
+        g.cash = 5000; g.rep = 30;
+        if (withServer) {
+          const i = g.candidates.findIndex((c) => c.role === 'server');
+          expect(i).toBeGreaterThanOrEqual(0);
+          expect(Game.hire(g, i).ok).toBe(true);
+        }
+        for (let d = 0; d < 2; d++) {
+          for (const id of DRINK_IDS) if (g.menu[id] && g.stock[id] < 60) Game.buyStock(g, id, 48);
+          const s = Game.runNight(g);
+          drinks += s.drinks; walked += s.walked;
+          Game.nextDay(g);
+        }
+      }
+      return { drinks, walked };
+    };
+    const solo = pour(false), helped = pour(true);
+    expect(helped.drinks).toBeGreaterThanOrEqual(solo.drinks * 0.95);
+    expect(helped.walked).toBeLessThanOrEqual(solo.walked + 4);
+  });
+
+  it('prices follow the going rate until the owner sets one by hand', () => {
+    const g = Game.newGame('demo');
+    expect(g.autoPrice).toBe(true);
+    for (const id of DRINK_IDS) expect(g.prices[id]).toBe(Game.fairPrice(g, id));
+    g.tier = 2;
+    Game.syncPrices(g);
+    expect(g.prices.swill).toBe(Game.fairPrice(g, 'swill'));
+    Game.setPrice(g, 'swill', 1);
+    expect(g.autoPrice).toBe(false);
+    Game.syncPrices(g);
+    expect(g.prices.swill).toBe(1);
+    Game.setAutoPrice(g, true);
+    expect(g.prices.swill).toBe(Game.fairPrice(g, 'swill'));
+  });
+
+  it('warns about seats nobody can reach', () => {
+    const g = Game.newGame('corner-2');              // a seed whose back corner starts empty
+    expect(Game.derived(g).blocked).toBe(0);
+    g.cash = 999;
+    // a stool in the corner, boxed in by crates
+    expect(Game.placeItem(g, 'stool', 0, 0, 0).ok).toBe(true);
+    for (const [x, y] of [[1, 0], [0, 1], [1, 1]]) expect(Game.placeItem(g, 'crate', x, y, 0).ok).toBe(true);
+    expect(Game.derived(g).blocked).toBeGreaterThan(0);
+  });
+});
+
+describe('the owner at night', () => {
+  it('can stand the room a round: costs cash, lifts moods, then needs a breather', () => {
+    const g = Game.newGame('demo');
+    restock(g);
+    const n = openUntil(g, 3);
+    expect(n).toBeTruthy();
+    const guests = inside(n);
+    for (const p of guests) p.mood = 40;
+    const cash = g.cash, cost = Game.roundCost(g);
+    expect(cost).toBeGreaterThan(0);
+    expect(Game.buyRound(g).ok).toBe(true);
+    expect(g.cash).toBe(cash - cost);
+    for (const p of guests) expect(p.mood).toBeGreaterThan(40);
+    expect(Game.roundWait(g)).toBeGreaterThan(0);
+    expect(Game.buyRound(g).ok).toBe(false);
+    g.cash = 0;
+    n.roundAt = 0;
+    expect(Game.buyRound(g).ok).toBe(false);
+  });
+
+  it('can comp a guest exactly once, out of real stock', () => {
+    const g = Game.newGame('demo');
+    restock(g);
+    const n = openUntil(g, 2);
+    const p = inside(n).find((q) => q.state !== 'brawl');
+    p.mood = 30;
+    const id = Game.compFor(g, p);
+    expect(id).toBeTruthy();
+    const stock = g.stock[id];
+    expect(Game.comp(g, p).ok).toBe(true);
+    expect(g.stock[id]).toBe(stock - 1);
+    expect(p.mood).toBeGreaterThan(30);
+    expect(Game.compFor(g, p)).toBeNull();
+    expect(Game.comp(g, p).ok).toBe(false);
+    for (const k of DRINK_IDS) g.stock[k] = 0;
+    const q = inside(n).find((o) => o !== p);
+    if (q) expect(Game.comp(g, q).ok).toBe(false);
+  });
+
+  it('can show a guest the door', () => {
+    const g = Game.newGame('demo');
+    restock(g);
+    const n = openUntil(g, 2);
+    const p = inside(n)[0];
+    expect(Game.eject(g, p).ok).toBe(true);
+    expect(p.state).toBe('leave');
+    expect(p.settled).toBe(true);
+    expect(Game.eject(g, p).ok).toBe(false);
+  });
+
+  it('can break up a fight before anything gets broken', () => {
+    const g = Game.newGame('demo');
+    restock(g);
+    const n = openUntil(g, 3);
+    let br = null;
+    for (let i = 0; i < 400 && !br; i++) { br = Game.debugBrawl(g); if (!br) Game.tick(g, 0.05); }
+    expect(br).toBeTruthy();
+    if (br.hero) return;                       // a guest got there first; nothing for the owner to do
+    expect(Game.breakUp(g, br).ok).toBe(true);
+    expect(br.stopped).toBe(true);
+    expect(Game.breakUp(g, br).ok).toBe(false);
+    const dmg = n.stats.damages;
+    for (let i = 0; i < 200 && n.brawls.includes(br); i++) {
+      if (n.event) { if (!n.event.result) Game.resolveEvent(g, 0); Game.dismissEvent(g); }
+      Game.tick(g, 0.05);
+    }
+    expect(n.brawls.includes(br)).toBe(false);
+    expect(n.stats.damages).toBe(dmg);
+  });
+
+  it('does nothing once the bar is shut', () => {
+    const g = Game.newGame('demo');
+    expect(Game.buyRound(g).ok).toBe(false);
+    expect(Game.compFor(g, null)).toBeNull();
+    expect(Game.breakUp(g, {}).ok).toBe(false);
+  });
+});
+
+describe('closing summary', () => {
+  it('says what guests grumbled about', () => {
+    const g = Game.newGame('demo');
+    for (const id of DRINK_IDS) g.stock[id] = 0;     // open with a bare shelf
+    const s = Game.runNight(g);
+    expect(Array.isArray(s.gripes)).toBe(true);
+    expect(s.gripes.length).toBeGreaterThan(0);
+    expect(s.gripes[0][0]).toBe('stock');
+    expect(s.gripes[0][1]).toBeGreaterThan(0);
+    for (let i = 1; i < s.gripes.length; i++) expect(s.gripes[i][1]).toBeLessThanOrEqual(s.gripes[i - 1][1]);
+  });
+
+  it('has little to report after a well-run night', () => {
+    const g = Game.newGame('demo');
+    restock(g);
+    const s = Game.runNight(g);
+    const total = s.gripes.reduce((a, [, c]) => a + c, 0);
+    expect(total).toBeLessThanOrEqual(s.guests);
+    expect(s.gripes.find(([k]) => k === 'stock')).toBeUndefined();
+  });
+});
+
 describe('saves', () => {
   it('round-trip, and the loaded game plays on exactly like the original', () => {
     const a = Game.newGame('haunted-teapot-17');

@@ -740,18 +740,38 @@ export function itemIcon(def, size = 56) {
     drawWallItem(ctx, def, { uid: 3, wall: 'N', pos: 0 }, env);
     return cv;
   }
+  // Draw oversized on a scratch canvas, then crop to what was actually
+  // painted, so a stool fills its button as well as a booth does.
   const it = { uid: 3, type: def.id, x: 0, y: 0, rot: 0 };
   const cells = itemCells(it);
   const w = Math.max(...cells.map((c) => c.dx)) + 1, h = Math.max(...cells.map((c) => c.dy)) + 1;
   const spanX = (w + h) * 32, spanY = (w + h) * 16 + 46;
-  const s = Math.min(size / spanX, size / spanY) * 0.96;
-  ctx.translate(size / 2, size / 2);
-  ctx.scale(s, s);
+  const T = Math.round(size * dpr * 2.5);
+  const tmp = document.createElement('canvas');
+  tmp.width = tmp.height = T;
+  const tc = tmp.getContext('2d', { willReadFrequently: true });
+  const s = Math.min(T / spanX, T / spanY) * 0.96;
+  tc.translate(T / 2, T / 2);
+  tc.scale(s, s);
   const [mx, my] = P(w / 2, h / 2, 18);
-  ctx.translate(-mx, -my);
-  if (cells.some((c) => c.t === 'f')) drawFlat(ctx, def, it, env);
+  tc.translate(-mx, -my);
+  if (cells.some((c) => c.t === 'f')) drawFlat(tc, def, it, env);
   const order = cells.slice().sort((a, b) => a.x + a.y - (b.x + b.y));
-  for (const c of order) if (c.t !== 'f') drawItemCell(ctx, def, it, c, env, 0);
-  for (const c of order) if (cellHasFront(def, it, c)) drawItemCell(ctx, def, it, c, env, 1);
+  for (const c of order) if (c.t !== 'f') drawItemCell(tc, def, it, c, env, 0);
+  for (const c of order) if (cellHasFront(def, it, c)) drawItemCell(tc, def, it, c, env, 1);
+
+  let x0 = T, y0 = T, x1 = -1, y1 = -1;
+  const px = tc.getImageData(0, 0, T, T).data;
+  for (let y = 0; y < T; y++) {
+    for (let x = 0; x < T; x++) {
+      if (px[(y * T + x) * 4 + 3] > 24) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    }
+  }
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  if (x1 < x0) { ctx.drawImage(tmp, 0, 0, cv.width, cv.height); return cv; }
+  const bw = x1 - x0 + 1, bh = y1 - y0 + 1;
+  const k = Math.min((cv.width * 0.92) / bw, (cv.height * 0.92) / bh, 1);
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(tmp, x0, y0, bw, bh, (cv.width - bw * k) / 2, (cv.height - bh * k) / 2, bw * k, bh * k);
   return cv;
 }
