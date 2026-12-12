@@ -620,14 +620,27 @@ function spawnGroup(g) {
   return size;
 }
 
+const NUMERALS = ['', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX'];
+
 function spawnPatron(g, q) {
   const n = g.night, G = n.G, rng = g.rng;
   const tmpl = q.tmpl, a = ARCH[tmpl.arch], o = q.opts || {};
   const fromLeft = o.fromLeft ?? rng.chance(0.5);
   const sx = fromLeft ? -PAD : G.w + PAD - 1;
   const sy = G.h + (rng.chance(0.5) ? 0 : 1);
+  // two Glorbos in one room is one Glorbo too many: a walk-in who shares a
+  // name with a regular, or with someone already here, gets a numeral
+  let name = tmpl.name;
+  if (!q.reg) {
+    const taken = (nm) => g.regulars.some((r) => r.name === nm) || n.patrons.some((o) => o.name === nm);
+    if (taken(name)) {
+      let k = 2;
+      while (k < NUMERALS.length - 1 && taken(`${name} ${NUMERALS[k]}`)) k++;
+      name = `${name} ${NUMERALS[k]}`;
+    }
+  }
   const p = {
-    id: n.nextId++, isPatron: true, arch: tmpl.arch, name: tmpl.name, look: tmpl.look, bio: tmpl.bio, reg: q.reg || null,
+    id: n.nextId++, isPatron: true, arch: tmpl.arch, name, look: tmpl.look, bio: tmpl.bio, reg: q.reg || null,
     x: sx + 0.5, y: sy + 0.5, dir: fromLeft ? 0 : 2, walk: 0, path: null,
     state: 'arrive', t: 0, delay: 0,
     mood: clamp(56 + rng.float(-8, 8) + n.mod.mood, 5, 95), bias: 0,

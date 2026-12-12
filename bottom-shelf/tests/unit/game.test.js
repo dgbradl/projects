@@ -339,6 +339,25 @@ describe('the owner at night', () => {
   });
 });
 
+describe('guests', () => {
+  it('never share a name with someone else in the room', () => {
+    for (const seed of SEEDS) {
+      const g = Game.newGame(seed);
+      g.rep = 40;
+      restock(g);
+      Game.startNight(g);
+      for (let i = 0; i < 3600 && g.phase === 'night'; i++) {
+        const n = g.night;
+        if (n.event) { if (!n.event.result) Game.resolveEvent(g, 0); Game.dismissEvent(g); }
+        Game.tick(g, 0.05);
+        if (g.phase !== 'night' || i % 40) continue;
+        const names = g.night.patrons.map((p) => p.name);
+        expect(new Set(names).size, `${seed}: ${names.join(', ')}`).toBe(names.length);
+      }
+    }
+  });
+});
+
 describe('closing summary', () => {
   it('says what guests grumbled about', () => {
     const g = Game.newGame('demo');
