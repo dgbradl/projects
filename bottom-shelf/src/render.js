@@ -1,7 +1,8 @@
-// Puts the whole scene on screen: camera, depth-sorted furniture and characters,
-// night lighting, weather, and the little overlays (emotes, floating cash).
+// Puts the whole scene on screen: camera, cached static layers, depth-sorted
+// furniture and characters, soft shadows, night lighting, bloom and colour
+// grade, weather, and the little overlays (emotes, floating cash).
 
-import { P, unP, HW, HH, diamond, poly, rr } from './iso.js';
+import { P, unP, HW, HH, diamond, poly, rr, onGround } from './iso.js';
 import { ITEMS } from './defs.js';
 import { itemCells, cellsFor, PAD, DX, DY } from './grid.js';
 import { grid } from './game.js';
@@ -9,25 +10,39 @@ import { drawChar, charHeight, drawGlass, drawFrog } from './chars.js';
 import { drawItemCell, drawFlat, cellHasFront, seatLift, BAR_H } from './items.js';
 import { drawWallItem } from './items.js';
 import * as S from './scene.js';
+import { soft } from './tex.js';
 import { genLook } from './gen.js';
 import { RNG, hash2, hashStr, clamp } from './rng.js';
 
 const TAU = Math.PI * 2;
 const WALL_H = S.WALL_H;
+const U = 32;
+// sprite box for one character, in world px around the feet
+const SPR = { x: 46, top: 104, bot: 14 };
+
+const mkCanvas = () => { const c = document.createElement('canvas'); return [c, c.getContext('2d')]; };
 
 export class Renderer {
   constructor(canvas) {
     this.cv = canvas;
     this.ctx = canvas.getContext('2d');
-    this.fg = document.createElement('canvas');
-    this.fgx = this.fg.getContext('2d');
-    this.lm = document.createElement('canvas');
-    this.lmx = this.lm.getContext('2d');
+    [this.fg, this.fgx] = mkCanvas();   // everything on the block, lit as one
+    [this.bg, this.bgx] = mkCanvas();   // cached: skyline + buildings
+    [this.gd, this.gdx] = mkCanvas();   // cached: street, floor, back walls
+    [this.lm, this.lmx] = mkCanvas();   // low-res light map
+    [this.sh, this.shx] = mkCanvas();   // low-res shadow buffer
+    [this.b1, this.b1x] = mkCanvas();   // bloom chain
+    [this.b2, this.b2x] = mkCanvas();
+    [this.b3, this.b3x] = mkCanvas();
+    [this.sp, this.spx] = mkCanvas();   // one character, shaded
+    [this.so, this.sox] = mkCanvas();   // its silhouette, for the outline
+    this.keys = {};
     this.cam = { x: 0, y: 90, zoom: 1.4 };
     this.view = { x: 0, y: 0, w: 800, h: 600 };
     this.W = 0; this.H = 0; this.dpr = 1;
     this.picks = [];
     this._band = null;
+    this.fx = true;
   }
 
   resize() {
@@ -35,8 +50,14 @@ export class Renderer {
     const W = this.cv.clientWidth || 800, H = this.cv.clientHeight || 600;
     if (W === this.W && H === this.H && dpr === this.dpr) return;
     this.W = W; this.H = H; this.dpr = dpr;
-    for (const c of [this.cv, this.fg]) { c.width = Math.round(W * dpr); c.height = Math.round(H * dpr); }
+    const pw = Math.round(W * dpr), ph = Math.round(H * dpr);
+    for (const c of [this.cv, this.fg, this.bg, this.gd]) { c.width = pw; c.height = ph; }
     this.lm.width = Math.ceil(W / 3); this.lm.height = Math.ceil(H / 3);
+    this.sh.width = Math.ceil(pw / 4); this.sh.height = Math.ceil(ph / 4);
+    this.b1.width = Math.ceil(pw / 4); this.b1.height = Math.ceil(ph / 4);
+    this.b2.width = Math.ceil(pw / 8); this.b2.height = Math.ceil(ph / 8);
+    this.b3.width = Math.ceil(pw / 16); this.b3.height = Math.ceil(ph / 16);
+    this.keys = {};
   }
 
   /** The part of the canvas not hidden behind UI panels (CSS pixels). */
@@ -126,9 +147,19 @@ export class Renderer {
 
   // ───────────── helpers ─────────────
 
-  setWorld(ctx) {
-    const z = this.cam.zoom * this.dpr;
-    ctx.setTransform(z, 0, 0, z, (this.cx - this.cam.x * this.cam.zoom) * this.dpr, (this.cy - this.cam.y * this.cam.zoom) * this.dpr);
+  setWorld(ctx, q = 1) {
+    const z = this.cam.zoom * this.dpr * q;
+    ctx.setTransform(z, 0, 0, z, (this.cx - this.cam.x * this.cam.zoom) * this.dpr * q, (this.cy - this.cam.y * this.cam.zoom) * this.dpr * q);
+  }
+
+  /** Repaint a static layer only when what it shows has changed. */
+  cached(name, cv, cx, key, paint) {
+    if (this.keys[name] === key) return;
+    this.keys[name] = key;
+    cx.setTransform(1, 0, 0, 1, 0, 0);
+    cx.globalAlpha = 1; cx.globalCompositeOperation = 'source-over';
+    cx.clearRect(0, 0, cv.width, cv.height);
+    paint(cx);
   }
 
   dayActors(g) {
@@ -170,15 +201,24 @@ export class Renderer {
     }));
   }
 
-  drawActor(ctx, a, env, slab) {
+  /** Where an actor is drawn (bartenders tuck in behind the counter). */
+  actorPos(a) {
     let ax = a.x, ay = a.y;
     if (a.role === 'bartender') {
-      // tuck bartenders in behind the counter so it hides their legs
       const d = a.bar ? a.bar.counters[0].dir : a.cdir;
       if (d != null) { ax += DX[d] * 0.3; ay += DY[d] * 0.3; }
     }
+    return [ax, ay];
+  }
+
+  /**
+   * Draw one character. It is rendered to a small sprite first so the whole
+   * figure can be shaded as one object and given a clean dark outline.
+   */
+  drawActor(ctx, a, env, slab) {
+    const [ax, ay] = this.actorPos(a);
     const [sx, sy] = P(ax, ay);
-    const o = { dir: a.dir, moving: !!(a.path && a.path.length) || a.state === 'move', walk: a.walk, t: env.t, seed: a.id, mood: a.mood ?? 62 };
+    const o = { dir: a.dir, moving: !!(a.path && a.path.length) || a.state === 'move', walk: a.walk, t: env.t, seed: a.id, mood: a.mood ?? 62, shadow: false };
     if (a.isPatron) {
       if (a.sitting && a.seat) { o.sit = true; o.lift = seatLift(a.seat.def); }
       if (a.drink) { o.drink = a.drink; o.left = a.left; o.sipping = a.state === 'drink' && (env.t * 0.33 + a.id * 0.37) % 1 < 0.22; }
@@ -193,10 +233,45 @@ export class Renderer {
     }
     o.blink = (env.t * 0.9 + a.id * 1.7) % 4.2 < 0.13;
     const edge = Math.min(a.x - slab.x0, slab.x1 - a.x);
+    const alpha = edge < 1 ? clamp(edge, 0, 1) : 1;
+
+    const s = this.cam.zoom * this.dpr;
+    const ww = SPR.x * 2, wh = SPR.top + SPR.bot;
+    const pw = Math.ceil(ww * s), ph = Math.ceil(wh * s);
+    const { sp, spx, so, sox } = this;
+    if (sp.width < pw || sp.height < ph) { sp.width = so.width = pw + 8; sp.height = so.height = ph + 8; this._sg = null; }
+    spx.setTransform(1, 0, 0, 1, 0, 0);
+    spx.globalCompositeOperation = 'source-over';
+    spx.clearRect(0, 0, pw, ph);
+    spx.setTransform(s, 0, 0, s, SPR.x * s, SPR.top * s);
+    drawChar(spx, a.look, o);
+    // one light for the whole figure: warm from the upper left, cool shade to the right and at the feet
+    spx.setTransform(1, 0, 0, 1, 0, 0);
+    spx.globalCompositeOperation = 'source-atop';
+    if (!this._sg || this._sgw !== pw) {
+      const gx = spx.createLinearGradient(pw * 0.26, 0, pw * 0.74, 0);
+      gx.addColorStop(0, 'rgba(255,240,214,0.2)'); gx.addColorStop(0.46, 'rgba(255,240,214,0)'); gx.addColorStop(0.56, 'rgba(14,10,48,0)'); gx.addColorStop(1, 'rgba(14,10,48,0.34)');
+      const gy = spx.createLinearGradient(0, ph * 0.5, 0, ph * 0.92);
+      gy.addColorStop(0, 'rgba(14,10,48,0)'); gy.addColorStop(1, 'rgba(14,10,48,0.3)');
+      this._sg = [gx, gy]; this._sgw = pw;
+    }
+    spx.fillStyle = this._sg[0]; spx.fillRect(0, 0, pw, ph);
+    spx.fillStyle = this._sg[1]; spx.fillRect(0, 0, pw, ph);
+    spx.globalCompositeOperation = 'source-over';
+    // silhouette for the outline
+    sox.setTransform(1, 0, 0, 1, 0, 0);
+    sox.globalCompositeOperation = 'copy';
+    sox.drawImage(sp, 0, 0, pw, ph, 0, 0, pw, ph);
+    sox.globalCompositeOperation = 'source-in';
+    sox.fillStyle = '#100c22'; sox.fillRect(0, 0, pw, ph);
+
+    const x0 = sx - SPR.x, y0 = sy - SPR.top;
     ctx.save();
-    if (edge < 1) ctx.globalAlpha = clamp(edge, 0, 1);
-    ctx.translate(sx, sy);
-    drawChar(ctx, a.look, o);
+    ctx.globalAlpha = alpha * 0.9;
+    const r = 0.72;
+    for (const [dx, dy] of [[r, 0], [-r, 0], [0, r], [0, -r], [r * 0.7, r * 0.7], [-r * 0.7, r * 0.7], [r * 0.7, -r * 0.7], [-r * 0.7, -r * 0.7]]) ctx.drawImage(so, 0, 0, pw, ph, x0 + dx, y0 + dy, ww, wh);
+    ctx.globalAlpha = alpha;
+    ctx.drawImage(sp, 0, 0, pw, ph, x0, y0, ww, wh);
     ctx.restore();
     return { a, sx, sy, h: charHeight(a.look) + (o.lift || 0), k: a.x + a.y };
   }
@@ -210,52 +285,59 @@ export class Renderer {
     const n = g.night;
     const night = g.phase === 'night' && !!n;
     const sc = S.sceneFor(g);
-    const { w, h, doorX } = g.room;
+    const { w, h } = g.room;
     const env = {
       t, night, music: night && n.music, flicker: !!g.problems.flicker, weather: g.forecast ? g.forecast.weather : 'clear',
       special: g.forecast ? g.forecast.special : null, flash: 0, tier: g.tier,
     };
+    const wet = env.weather === 'rain' || env.weather === 'storm';
     if (env.weather === 'storm') {
       const lap = Math.floor(t / 7.3), ph = t - lap * 7.3, off = hash2(lap, 1, 9) * 4;
       env.flash = ph > off && ph < off + 0.1 ? 1 : ph > off + 0.16 && ph < off + 0.3 ? 0.55 : 0;
     }
     this.picks = [];
+    const camKey = `${this.cam.x.toFixed(2)}|${this.cam.y.toFixed(2)}|${z.toFixed(4)}|${this.cx}|${this.cy}|${sc.key}|${night ? 1 : 0}|${env.weather}`;
 
-    // sky + far skyline (screen space)
+    // ── sky, then the cached city behind the bar ──
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
     const hz = this.cy + (-80 - this.cam.y * 0.55) * z;
     S.drawSky(ctx, W, H, env, hz);
-    S.drawSkyline(ctx, sc, env, W, hz, this.cam.x * 0.3 * z, 0.62 * Math.sqrt(z));
-
-    // the block and the buildings behind the bar
+    this.cached('bg', this.bg, this.bgx, `${camKey}|${night ? Math.floor(t / 13) : 0}`, (x) => {
+      x.setTransform(dpr, 0, 0, dpr, 0, 0);
+      S.drawSkyline(x, sc, env, W, hz, this.cam.x * z, Math.sqrt(z));
+      this.setWorld(x);
+      S.drawSlab(x, sc, env);
+      S.drawBackdrop(x, sc, env);
+    });
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.drawImage(this.bg, 0, 0);
     this.setWorld(ctx);
-    S.drawSlab(ctx, sc, env);
-    S.drawBackdrop(ctx, sc, env);
+    S.backdropFx(ctx, sc, env);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    S.drawFlash(ctx, W, H, env, hz);
+
+    // ── cached ground: street, floor, back walls ──
+    let gk = 0;
+    const grime = g.room.grime;
+    for (let i = 0; i < grime.length; i++) gk = (gk * 31 + Math.round(grime[i] * 12)) | 0;
+    this.cached('gd', this.gd, this.gdx, `${camKey}|${g.floor}|${g.wall}|${gk}|${g.problems.sticky ? 1 : 0}${g.problems.flicker ? 1 : 0}`, (x) => {
+      this.setWorld(x);
+      S.drawStreet(x, sc, g, env);
+      S.drawFloor(x, g, sc);
+      S.drawBackWalls(x, g, sc);
+    });
 
     // ── foreground layer ──
     fgx.setTransform(1, 0, 0, 1, 0, 0);
     fgx.globalAlpha = 1; fgx.globalCompositeOperation = 'source-over';
     fgx.clearRect(0, 0, this.fg.width, this.fg.height);
+    fgx.drawImage(this.gd, 0, 0);
     this.setWorld(fgx);
-    S.drawStreet(fgx, sc, g, env);
-    S.drawFloor(fgx, g, sc);
+    S.streetFx(fgx, sc, g, env);
 
+    // gather everything that gets depth-sorted
     const moving = ui.ghost && ui.ghost.uid != null ? ui.ghost.uid : -1;
-    for (const it of g.items) {
-      if (it.uid === moving) continue;
-      const def = ITEMS[it.type];
-      if (def.cells[0].t === 'f') drawFlat(fgx, def, it, env);
-    }
-    if (night) this.drawDecals(fgx, n, env);
-    if (ui.build) this.drawBuildFloor(fgx, g, ui);
-
-    S.drawBackWalls(fgx, g, sc, env);
-    S.drawSign(fgx, g, env);
-    if (ui.ghost && ui.ghost.wall) this.drawWallGhost(fgx, g, ui.ghost, env);
-    if (ui.sel && ui.sel.kind === 'wall') this.wallOutline(fgx, ui.sel.it.wall, ui.sel.it.pos, '#ffe36a');
-
-    // depth-sorted contents
     const D = [], O = S.streetProps(sc, g, env);
     const pushCells = (it, alpha) => {
       const def = ITEMS[it.type];
@@ -276,13 +358,14 @@ export class Renderer {
     if (g.problems.leak && g.leak) D.push({ k: g.leak.x + g.leak.y + 1.1, f: () => this.drawLeak(fgx, g, env) });
 
     const actors = night ? [...n.staff, ...n.patrons, ...this.bandActors(g, n)] : g.phase === 'over' ? [] : this.dayActors(g);
-    const shown = [];
+    const shown = [], inRoom = [], outRoom = [];
     for (const a of actors) {
       if (a.hidden || a.gone) continue;
       const inside = a.y < h && a.y >= 0 && a.x >= 0 && a.x < w;
       const rec = { k: a.x + a.y + (a.band ? 1.45 : 0.02), a };
       rec.f = () => { const p = this.drawActor(fgx, a, env, sc.slab); this.picks.push(p); shown.push(p); };
       (inside ? D : O).push(rec);
+      (inside ? inRoom : outRoom).push(a);
     }
     if (night) {
       for (const d of n.decals) {
@@ -293,6 +376,33 @@ export class Renderer {
       }
       for (const br of n.brawls) D.push({ k: br.x + br.y + 0.5, f: () => this.drawBrawl(fgx, br, env) });
     }
+
+    // ── soft shadows, all cast into one low-res buffer so overlaps do not stack ──
+    this.shadows(g, sc, env, O, inRoom, outRoom, moving);
+    fgx.setTransform(1, 0, 0, 1, 0, 0);
+    fgx.globalCompositeOperation = 'source-atop';
+    fgx.globalAlpha = night ? 0.4 : 0.36;
+    fgx.imageSmoothingEnabled = true;
+    fgx.drawImage(this.sh, 0, 0, this.fg.width, this.fg.height);
+    fgx.globalAlpha = 1; fgx.globalCompositeOperation = 'source-over';
+    this.setWorld(fgx);
+
+    const lights = night ? this.lights(g, sc, env, O) : null;
+    if (night) this.reflections(fgx, lights, sc, wet);
+
+    for (const it of g.items) {
+      if (it.uid === moving) continue;
+      const def = ITEMS[it.type];
+      if (def.cells[0].t === 'f') drawFlat(fgx, def, it, env);
+    }
+    if (night) this.drawDecals(fgx, n, env);
+    if (ui.build) this.drawBuildFloor(fgx, g, ui);
+
+    S.drawWallStuff(fgx, g, sc, env);
+    S.drawSign(fgx, g, env);
+    if (ui.ghost && ui.ghost.wall) this.drawWallGhost(fgx, g, ui.ghost, env);
+    if (ui.sel && ui.sel.kind === 'wall') this.wallOutline(fgx, ui.sel.it.wall, ui.sel.it.pos, '#ffe36a');
+
     D.sort((a, b) => a.k - b.k);
     for (const d of D) d.f(fgx);
     S.drawStubs(fgx, g, sc, env);
@@ -300,24 +410,37 @@ export class Renderer {
     for (const d of O) d.f(fgx);
 
     // ── lighting ──
-    const lights = night ? this.lights(g, sc, env, O) : null;
     if (night) {
       const lx = this.lmx, s = this.lm.width / W;
       lx.setTransform(1, 0, 0, 1, 0, 0);
       lx.globalCompositeOperation = 'source-over';
       lx.clearRect(0, 0, this.lm.width, this.lm.height);
-      lx.fillStyle = `rgba(9,7,30,${0.64 * (1 - 0.65 * env.flash)})`;
+      lx.fillStyle = `rgba(8,7,32,${0.74 * (1 - 0.65 * env.flash)})`;
       lx.fillRect(0, 0, this.lm.width, this.lm.height);
+      // punch the dark away around each light...
       lx.globalCompositeOperation = 'destination-out';
-      for (const l of lights) {
+      const place = (l) => {
         const [px, py] = P(l.x, l.y, l.z || 0);
-        const [qx, qy] = this.w2s(px, py);
-        const r = l.r * z * s;
+        const [qx, qy] = this.w2s(px, py + (l.dy || 0));
         lx.save();
         lx.translate(qx * s, qy * s);
         lx.scale(l.sx || 1, l.sy || 0.72);
+        return l.r * z * s;
+      };
+      for (const l of lights) {
+        const r = place(l);
         const gr = lx.createRadialGradient(0, 0, 0, 0, 0, r);
-        gr.addColorStop(0, `rgba(0,0,0,${l.a})`); gr.addColorStop(0.55, `rgba(0,0,0,${l.a * 0.55})`); gr.addColorStop(1, 'rgba(0,0,0,0)');
+        gr.addColorStop(0, `rgba(0,0,0,${l.a})`); gr.addColorStop(0.5, `rgba(0,0,0,${l.a * 0.6})`); gr.addColorStop(1, 'rgba(0,0,0,0)');
+        lx.fillStyle = gr; lx.beginPath(); lx.arc(0, 0, r, 0, TAU); lx.fill();
+        lx.restore();
+      }
+      // ...then let each coloured light stain what it falls on
+      lx.globalCompositeOperation = 'source-over';
+      for (const l of lights) {
+        if (!l.col || !l.tint) continue;
+        const r = place(l) * 0.85;
+        const gr = lx.createRadialGradient(0, 0, 0, 0, 0, r);
+        gr.addColorStop(0, hexA(l.col, l.tint)); gr.addColorStop(0.6, hexA(l.col, l.tint * 0.4)); gr.addColorStop(1, hexA(l.col, 0));
         lx.fillStyle = gr; lx.beginPath(); lx.arc(0, 0, r, 0, TAU); lx.fill();
         lx.restore();
       }
@@ -332,21 +455,13 @@ export class Renderer {
     ctx.drawImage(this.fg, 0, 0);
 
     if (night) {
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      ctx.globalCompositeOperation = 'lighter';
-      for (const l of lights) {
-        if (!l.col || !l.ga) continue;
-        const [px, py] = P(l.x, l.y, l.z || 0);
-        const [qx, qy] = this.w2s(px, py);
-        const r = l.r * z * 0.8;
-        const gr = ctx.createRadialGradient(qx, qy, 0, qx, qy, r);
-        gr.addColorStop(0, hexA(l.col, l.ga)); gr.addColorStop(1, hexA(l.col, 0));
-        ctx.fillStyle = gr; ctx.fillRect(qx - r, qy - r, r * 2, r * 2);
-      }
-      ctx.globalCompositeOperation = 'source-over';
+      this.setWorld(ctx);
+      this.glows(ctx, g, sc, env, lights, O);
     }
 
+    if (this.fx) this.bloom(night ? 0.85 : 0.3, 2);
     this.drawWeather(ctx, g, env);
+    if (this.fx) this.grade(env);
 
     // ── overlays (never darkened) ──
     this.setWorld(ctx);
@@ -355,16 +470,46 @@ export class Renderer {
     return env;
   }
 
+  /** Paint every shadow caster, opaque, into the low-res buffer. */
+  shadows(g, sc, env, O, inRoom, outRoom, moving) {
+    const x = this.shx;
+    const { w, h } = g.room;
+    x.setTransform(1, 0, 0, 1, 0, 0);
+    x.clearRect(0, 0, this.sh.width, this.sh.height);
+    this.setWorld(x, this.sh.width / this.fg.width);
+    x.fillStyle = x.strokeStyle = '#06051c';
+    S.staticShadows(x, sc, env);
+    for (const o of O) if (o.sh) o.sh(x);
+    for (const a of outRoom) S.castShadow(x, env, a.x, a.y, 0.2, charHeight(a.look) * 0.9);
+    onGround(x, (c) => {
+      c.beginPath(); c.rect(0, 0, w * U, h * U); c.clip();
+      for (const it of g.items) {
+        if (it.uid === moving) continue;
+        for (const cl of itemCells(it)) {
+          if (cl.t === 'f' || cl.t === 'l') continue;
+          if (cl.t === 's') { c.beginPath(); c.arc((cl.x + 0.54) * U, (cl.y + 0.54) * U, 11, 0, TAU); c.fill(); }
+          else c.fillRect((cl.x - 0.03) * U, (cl.y - 0.03) * U, 1.16 * U, 1.16 * U);
+        }
+      }
+      for (const a of inRoom) {
+        if (a.sitting || a.band) continue;
+        const [ax, ay] = this.actorPos(a);
+        c.beginPath(); c.arc((ax + 0.03) * U, (ay + 0.03) * U, 8.6, 0, TAU); c.fill();
+      }
+    });
+  }
+
   lights(g, sc, env, O) {
     const { w, h, doorX } = g.room;
     const L = [];
     const step = hash2(Math.floor(env.t * 13), 3, 1);
     const amb = env.flicker ? (step > 0.86 ? 0.4 : step > 0.7 ? 0.8 : 1) : 1;
-    L.push({ x: w / 2, y: h / 2, z: 10, r: (w + h) * 24, a: 0.62 * amb, sx: 1.25, sy: 0.75 });
+    // the room's own glow
+    L.push({ x: w / 2, y: h / 2, z: 10, r: (w + h) * 24, a: 0.56 * amb, sx: 1.25, sy: 0.75, col: '#ffb070', tint: 0.07 });
     sc.bulbs.forEach((b, i) => {
       const s2 = hash2(Math.floor(env.t * 11), i, 7);
       const f = env.flicker ? (s2 > 0.8 ? 0.2 : 1) : 1;
-      L.push({ x: b.x, y: b.y, z: 26, r: 92, a: 0.42 * f, col: '#ffd9a0', ga: 0.07 * f });
+      L.push({ x: b.x, y: b.y, z: 4, r: 96, a: 0.5 * f, col: '#ffd9a0', tint: 0.06 * f, bulb: b, f });
     });
     for (const it of g.items) {
       const def = ITEMS[it.type];
@@ -372,41 +517,169 @@ export class Renderer {
       const cells = itemCells(it);
       const mx = cells.reduce((s, c) => s + c.x, 0) / cells.length + 0.5, my = cells.reduce((s, c) => s + c.y, 0) / cells.length + 0.5;
       const on = def.fun && def.fun.on ? (env.music ? 1 : 0.35) : 1;
-      L.push({ x: mx, y: my, z: def.id === 'disco' ? 60 : 22, r: def.id === 'disco' || def.id === 'dance' ? 120 : 78, a: 0.5 * on, col: def.light, ga: 0.2 * on });
+      const big = def.id === 'disco' || def.id === 'dance';
+      L.push({ x: mx, y: my, z: def.id === 'disco' ? 60 : 16, r: big ? 124 : 82, a: 0.5 * on, col: def.light, tint: 0.2 * on, halo: 0.3 * on, hr: big ? 46 : 30 });
     }
     for (const wi of g.wallItems) {
       const def = ITEMS[wi.type];
       if (!def.light) continue;
-      L.push({ x: wi.wall === 'N' ? wi.pos + 0.5 : 0.15, y: wi.wall === 'N' ? 0.15 : wi.pos + 0.5, z: 58, r: 84, a: 0.55, col: def.light, ga: 0.22 });
+      L.push({ x: wi.wall === 'N' ? wi.pos + 0.5 : 0.15, y: wi.wall === 'N' ? 0.15 : wi.pos + 0.5, z: 56, r: 92, a: 0.55, col: def.light, tint: 0.22, halo: 0.34, hr: 34 });
     }
-    const sg = g.sign === 'flicker' ? { col: '#ff4a3a', ga: 0.1, a: 0.4 } : g.sign === 'neon' ? { col: '#ff5fa2', ga: 0.3, a: 0.8 } : { col: '#ffe36a', ga: 0.3, a: 0.85 };
-    L.push({ x: w / 2, y: 0, z: WALL_H + 22, r: g.sign === 'flicker' ? 80 : 170, a: sg.a, col: sg.col, ga: sg.ga, sx: 1.4 });
-    L.push({ x: doorX + 0.5, y: h + 0.5, z: 8, r: 84, a: 0.5, col: '#ffd9a0', ga: 0.1 });
-    L.push({ x: doorX + 0.5, y: h + 0.18, z: 66, r: 30, a: 0.6, col: '#7dff9a', ga: 0.2 });
-    L.push({ x: sc.lampX - 0.4, y: h + 1.7, z: 0, r: 150, a: 0.62, col: '#ffd98a', ga: 0.1 });
-    L.push({ x: sc.lampX - 0.5, y: h + 1.72, z: 104, r: 46, a: 0.7, col: '#ffe9b8', ga: 0.3 });
+    const sg = g.sign === 'flicker' ? { col: '#ff4a3a', tint: 0.12, a: 0.42, halo: 0.22 } : g.sign === 'neon' ? { col: '#ff5fa2', tint: 0.2, a: 0.8, halo: 0.4 } : { col: '#ffe36a', tint: 0.16, a: 0.85, halo: 0.36 };
+    L.push({ x: w / 2, y: 0, z: WALL_H + 24, r: g.sign === 'flicker' ? 84 : 170, a: sg.a, col: sg.col, tint: sg.tint, halo: sg.halo, hr: g.sign === 'flicker' ? 70 : 120, hry: 44, sx: 1.4 });
+    // spill out of the door and the front window
+    L.push({ x: doorX + 0.5, y: h + 0.6, z: 0, r: 92, a: 0.56, col: '#ffc88a', tint: 0.1, refl: 0.5 });
+    L.push({ x: doorX + 0.5, y: h + 0.2, z: 68, r: 34, a: 0.6, col: '#7dff9a', tint: 0.2, halo: 0.5, hr: 20, refl: 0.5 });
+    if (!g.problems.window) L.push({ x: sc.winX + 1, y: h + 0.7, z: 0, r: 80, a: 0.4, col: '#ffc88a', tint: 0.08 });
+    const lx = doorX + 1.36 < w ? doorX + 1.36 : doorX - 0.36;
+    L.push({ x: lx, y: h + 0.24, z: 42, r: 40, a: 0.5, col: '#ffdc9a', tint: 0.1, halo: 0.55, hr: 16 });
+    // street lamp: the pool on the ground and the head itself
+    const lampOn = !(Math.sin(env.t * 0.37 + 2) > 0.985);
+    if (lampOn) {
+      L.push({ x: sc.lampX - 0.5, y: h + 1.72, z: 0, r: 160, a: 0.66, col: '#ffd98a', tint: 0.1, refl: 1 });
+      L.push({ x: sc.lampX - 0.62, y: h + 1.72, z: 109, r: 46, a: 0.7, col: '#ffe9b8', tint: 0.1, halo: 0.9, hr: 30 });
+    }
+    // the neighbours' shop signs, the billboard's lamps, the oil-drum fire
+    for (const b of sc.left) L.push({ x: (b.x0 + b.x1) / 2, y: h + 0.5, z: 20, r: 110, a: 0.36, col: b.shop.col, tint: 0.12, refl: b.shop.shut ? 0.3 : 0.6 });
+    const fl = 0.8 + 0.2 * Math.sin(env.t * 17) * Math.sin(env.t * 7.3);
+    L.push({ x: sc.barrel.x, y: sc.barrel.y, z: 12, r: 120 * fl, a: 0.62, col: '#ff9a3a', tint: 0.2, halo: 0.6 * fl, hr: 34, hz: 26 });
     for (const o of O) {
-      if (o.car) L.push({ x: o.car.x + o.car.dir * 1.3, y: o.car.y, z: 4, r: 86, a: 0.5, col: '#fff6c0', ga: 0.14 });
+      if (o.car) L.push({ x: o.car.x + o.car.dir * 1.5, y: o.car.y, z: 2, r: 96, a: 0.52 * o.car.a, col: '#fff6c0', tint: 0.08, beam: o.car });
     }
     return L;
+  }
+
+  /** Streaks of light lying on the road and pavement. Stronger in the wet. */
+  reflections(ctx, lights, sc, wet) {
+    const k = wet ? 1 : 0.34;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    for (const l of lights) {
+      if (!l.refl || !l.col) continue;
+      const [px, py] = P(l.x, l.y, 0);
+      soft(ctx, l.col, px, py + 46, 9 + (wet ? 4 : 0), 62, 0.34 * l.refl * k);
+      soft(ctx, l.col, px, py + 22, 5, 26, 0.3 * l.refl * k);
+    }
+    ctx.restore();
+    void sc;
+  }
+
+  /** Additive light on top of the lit scene: halos, cones, beams. */
+  glows(ctx, g, sc, env, lights, O) {
+    const { h, doorX } = g.room;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    for (const l of lights) {
+      if (l.bulb) {
+        // a cone of dusty light under each pendant
+        const [bx, by] = P(l.bulb.x, l.bulb.y, 73), fy = P(l.bulb.x, l.bulb.y, 0)[1];
+        const gr = ctx.createLinearGradient(0, by, 0, fy + 10);
+        gr.addColorStop(0, `rgba(255,222,165,${0.2 * l.f})`); gr.addColorStop(1, 'rgba(255,222,165,0)');
+        ctx.fillStyle = gr;
+        ctx.beginPath(); ctx.moveTo(bx - 3, by); ctx.lineTo(bx + 3, by); ctx.lineTo(bx + 44, fy + 4); ctx.quadraticCurveTo(bx, fy + 26, bx - 44, fy + 4); ctx.closePath(); ctx.fill();
+        soft(ctx, '#ffdca0', bx, by + 1, 24, 24, 0.75 * l.f);
+        for (let k = 0; k < 4; k++) {
+          const u = (env.t * 0.05 + hash2(k, Math.round(l.bulb.x * 7 + l.bulb.y * 13), 5)) % 1;
+          const mx = bx + Math.sin(u * 9 + k * 2.1) * (8 + u * 24), my = by + 8 + u * (fy - by - 10);
+          ctx.fillStyle = `rgba(255,236,200,${0.5 * Math.sin(u * Math.PI) * l.f})`; ctx.fillRect(mx, my, 1, 1);
+        }
+      } else if (l.halo) {
+        const [px, py] = P(l.x, l.y, l.hz ?? l.z ?? 0);
+        soft(ctx, l.col, px, py, l.hr || 30, l.hry || l.hr || 30, l.halo);
+      }
+      if (l.beam) {
+        // headlights raking the road
+        const c = l.beam;
+        onGround(ctx, (q) => {
+          const X = c.x * U, Y = (c.y - 0.5) * U, len = 3.4 * U * c.dir;
+          const gr = q.createLinearGradient(X, 0, X + len, 0);
+          gr.addColorStop(0, `rgba(255,246,200,${0.3 * c.a})`); gr.addColorStop(1, 'rgba(255,246,200,0)');
+          q.fillStyle = gr;
+          q.beginPath(); q.moveTo(X, Y + 4); q.lineTo(X + len, Y - 12); q.lineTo(X + len, Y + 44); q.lineTo(X, Y + 28); q.fill();
+        });
+      }
+    }
+    for (const o of O) if (o.glow) o.glow(ctx);
+    // street-lamp cone
+    if (!(Math.sin(env.t * 0.37 + 2) > 0.985)) {
+      const [sx, sy] = P(sc.lampX, h + 1.72);
+      const gr = ctx.createLinearGradient(0, sy - 108, 0, sy + 16);
+      gr.addColorStop(0, 'rgba(255,226,150,0.3)'); gr.addColorStop(1, 'rgba(255,226,150,0)');
+      ctx.fillStyle = gr;
+      ctx.beginPath(); ctx.moveTo(sx - 26, sy - 108); ctx.lineTo(sx - 14, sy - 108); ctx.lineTo(sx + 34, sy + 8); ctx.quadraticCurveTo(sx - 20, sy + 36, sx - 74, sy + 8); ctx.closePath(); ctx.fill();
+    }
+    // warm wedge spilling out of the doorway
+    onGround(ctx, (q) => {
+      const gr = q.createLinearGradient(0, (h + 0.2) * U, 0, (h + 2) * U);
+      gr.addColorStop(0, 'rgba(255,200,130,0.24)'); gr.addColorStop(1, 'rgba(255,200,130,0)');
+      q.fillStyle = gr;
+      q.beginPath(); q.moveTo(doorX * U + 3, (h + 0.2) * U); q.lineTo((doorX + 1) * U - 3, (h + 0.2) * U); q.lineTo((doorX + 1.5) * U, (h + 2) * U); q.lineTo((doorX - 0.5) * U, (h + 2) * U); q.fill();
+    });
+    ctx.restore();
+  }
+
+  /** Bright things bleed: threshold a small copy of the frame, blur by resampling, add it back. */
+  bloom(strength, passes) {
+    const { ctx, cv, b1, b1x, b2, b2x, b3, b3x } = this;
+    for (const x of [b1x, b2x, b3x]) { x.setTransform(1, 0, 0, 1, 0, 0); x.globalAlpha = 1; x.imageSmoothingEnabled = true; }
+    b1x.globalCompositeOperation = 'copy';
+    b1x.drawImage(cv, 0, 0, b1.width, b1.height);
+    b1x.globalCompositeOperation = 'multiply';
+    for (let i = 0; i < passes; i++) b1x.drawImage(b1, 0, 0);
+    b2x.globalCompositeOperation = 'copy'; b2x.drawImage(b1, 0, 0, b2.width, b2.height);
+    b3x.globalCompositeOperation = 'copy'; b3x.drawImage(b2, 0, 0, b3.width, b3.height);
+    b2x.globalCompositeOperation = 'lighter'; b2x.drawImage(b3, 0, 0, b2.width, b2.height);
+    b1x.globalCompositeOperation = 'lighter'; b1x.globalAlpha = 0.9; b1x.drawImage(b2, 0, 0, b1.width, b1.height);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalCompositeOperation = 'screen';
+    ctx.globalAlpha = strength;
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(b1, 0, 0, cv.width, cv.height);
+    ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+  }
+
+  /** Final colour grade: split-tone the frame and darken the corners. */
+  grade(env) {
+    const { ctx, W, H, dpr } = this;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.globalCompositeOperation = 'soft-light';
+    let gr;
+    if (env.night) {
+      gr = ctx.createLinearGradient(0, 0, 0, H);
+      gr.addColorStop(0, 'rgba(40,90,200,0.4)'); gr.addColorStop(0.55, 'rgba(120,60,160,0.16)'); gr.addColorStop(1, 'rgba(220,70,150,0.3)');
+    } else {
+      gr = ctx.createLinearGradient(0, 0, W, H * 0.4);
+      const clear = env.weather === 'clear' || env.weather === 'heat';
+      gr.addColorStop(0, clear ? 'rgba(255,170,90,0.36)' : 'rgba(170,190,220,0.2)'); gr.addColorStop(0.55, 'rgba(255,200,150,0.06)'); gr.addColorStop(1, clear ? 'rgba(70,90,200,0.3)' : 'rgba(60,70,110,0.26)');
+    }
+    ctx.fillStyle = gr; ctx.fillRect(0, 0, W, H);
+    ctx.globalCompositeOperation = 'source-over';
+    const cx = this.cx, cy = this.cy, R = Math.hypot(Math.max(cx, W - cx), Math.max(cy, H - cy));
+    const vg = ctx.createRadialGradient(cx, cy, R * 0.45, cx, cy, R);
+    vg.addColorStop(0, 'rgba(6,4,20,0)'); vg.addColorStop(1, `rgba(6,4,20,${env.night ? 0.62 : 0.34})`);
+    ctx.fillStyle = vg; ctx.fillRect(0, 0, W, H);
   }
 
   drawBulb(ctx, b, env, tier) {
     const [sx, sy] = P(b.x, b.y, 74);
     const top = P(b.x, b.y, WALL_H + 6);
-    ctx.strokeStyle = 'rgba(20,20,26,0.8)'; ctx.lineWidth = 1;
+    ctx.strokeStyle = 'rgba(16,16,22,0.85)'; ctx.lineWidth = 1;
     ctx.beginPath(); ctx.moveTo(top[0], top[1]); ctx.lineTo(sx, sy - 4); ctx.stroke();
     const dim = env.flicker && hash2(Math.floor(env.t * 11), Math.round(b.x * 3 + b.y * 7), 7) > 0.8;
     const lit = env.night && !dim;
     if (tier >= 2) {
-      poly(ctx, [[sx - 9, sy], [sx + 9, sy], [sx + 4, sy - 9], [sx - 4, sy - 9]], tier >= 3 ? '#d8b24a' : '#2f4a3f', 'rgba(0,0,0,0.5)', 0.8);
+      const sh = tier >= 3 ? ['#f0d070', '#a8842a'] : ['#48705e', '#243c32'];
+      const gr = ctx.createLinearGradient(sx - 10, 0, sx + 10, 0);
+      gr.addColorStop(0, sh[0]); gr.addColorStop(1, sh[1]);
+      poly(ctx, [[sx - 10, sy + 1], [sx + 10, sy + 1], [sx + 4, sy - 9], [sx - 4, sy - 9]], gr, 'rgba(0,0,0,0.5)', 0.8);
+      ctx.fillStyle = lit ? '#fff3cf' : '#c8bc98'; ctx.beginPath(); ctx.ellipse(sx, sy + 1, 9, 2.4, 0, 0, TAU); ctx.fill();
     } else {
-      ctx.fillStyle = '#2a2a30'; ctx.fillRect(sx - 2, sy - 6, 4, 4);
+      ctx.fillStyle = '#24242a'; ctx.fillRect(sx - 2.2, sy - 6.4, 4.4, 4.4);
+      ctx.fillStyle = 'rgba(255,255,255,0.2)'; ctx.fillRect(sx - 2.2, sy - 6.4, 1.2, 4.4);
     }
-    if (lit) { ctx.shadowColor = '#ffd9a0'; ctx.shadowBlur = 12; }
-    ctx.fillStyle = lit ? '#fff3cf' : dim ? '#8a7a5a' : '#e8dcb8';
-    ctx.beginPath(); ctx.arc(sx, sy + 1, 3.2, 0, TAU); ctx.fill();
-    ctx.shadowBlur = 0;
+    ctx.fillStyle = lit ? '#fffbe6' : dim ? '#8a7a5a' : '#e8dcb8';
+    ctx.beginPath(); ctx.arc(sx, sy + 1.2, 3.3, 0, TAU); ctx.fill();
+    if (!lit) { ctx.fillStyle = 'rgba(255,255,255,0.6)'; ctx.beginPath(); ctx.arc(sx - 1, sy + 0.2, 1, 0, TAU); ctx.fill(); }
   }
 
   drawLeak(ctx, g, env) {
