@@ -1,0 +1,44 @@
+<!doctype html><html><head><meta charset="utf-8"><title>scene test</title>
+<style>html,body{margin:0;height:100%;background:#000}canvas{width:100vw;height:100vh;display:block}</style></head>
+<body><canvas id="c"></canvas>
+<script type="module">
+import { Renderer } from './src/render.js';
+import * as Game from './src/game.js';
+const q = new URLSearchParams(location.search);
+const g = Game.newGame(q.get('seed') || 'demo');
+if (q.get('cash')) g.cash = +q.get('cash');
+if (q.get('tier')) g.tier = +q.get('tier');
+if (q.get('floor')) g.floor = q.get('floor');
+if (q.get('wall')) g.wall = q.get('wall');
+if (q.get('sign')) g.sign = q.get('sign');
+if (q.get('weather')) g.forecast.weather = q.get('weather');
+if (q.get('special')) g.forecast.special = q.get('special');
+if (q.get('rep')) g.rep = +q.get('rep');
+for (let i = 0; i < +(q.get('expand') || 0); i++) { g.cash += 99999; g.tier = 4; console.log('expand', JSON.stringify(Game.expand(g))); }
+for (const spec of (q.get('items') || '').split(';').filter(Boolean)) {
+  const [type, x, y, rot] = spec.split(',');
+  g.cash += 99999; const r = Game.placeItem(g, type, +x, +y, +(rot || 0)); if (!r.ok) console.log('place fail', type, r.why);
+}
+for (const spec of (q.get('walls') || '').split(';').filter(Boolean)) {
+  const [type, wall, pos] = spec.split(',');
+  g.cash += 99999; const r = Game.placeWallItem(g, type, wall, +pos); if (!r.ok) console.log('wall fail', type, r.why);
+}
+const R = new Renderer(document.getElementById('c'));
+R.resize(); R.setView(0, 0, R.W, R.H); R.fit(g);
+if (q.get('zoom')) R.cam.zoom = +q.get('zoom');
+const nt = +(q.get('night') || 0);
+if (nt) {
+  for (const id in g.stock) g.stock[id] += 40;
+  Game.startNight(g);
+  let guard = 0;
+  while (g.phase === 'night' && g.night.t < nt && guard++ < 100000) {
+    if (g.night.event) { if (!g.night.event.result) Game.resolveEvent(g, 0); Game.dismissEvent(g); continue; }
+    Game.tick(g, 0.05);
+  }
+  if (q.get('brawl') && g.night) { const ps = g.night.patrons.filter(p => p.inside); console.log('inside', ps.length); }
+}
+window.__g = g; window.__R = R;
+let t = +(q.get('t') || 3.3);
+R.draw(g, { build: !!q.get('build') }, t);
+if (q.get('anim')) (function loop() { t += 1 / 60; if (g.phase === 'night' && !g.night.event) Game.tick(g, 0.05); R.draw(g, {}, t); requestAnimationFrame(loop); })();
+</script></body></html>
