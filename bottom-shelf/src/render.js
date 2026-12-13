@@ -7,6 +7,7 @@ import { ITEMS } from './defs.js';
 import { itemCells, cellsFor, PAD, DX, DY } from './grid.js';
 import { grid } from './game.js';
 import { drawChar, charHeight, drawGlass, drawFrog } from './chars.js';
+import { style, fitDensity, Pixelator } from './pixel.js';
 import { expr } from './charkit.js';
 import { drawItemCell, drawFlat, cellHasFront, seatLift, BAR_H } from './items.js';
 import { drawWallItem } from './items.js';
@@ -20,6 +21,8 @@ const WALL_H = S.WALL_H;
 const U = 32;
 // sprite box for one character, in world px around the feet
 const SPR = { x: 48, top: 108, bot: 14 };
+// Milliseconds a frame may spend re-posing pixel-art figures before the rest wait their turn.
+const POSE_BUDGET = 5;
 
 const mkCanvas = () => { const c = document.createElement('canvas'); return [c, c.getContext('2d')]; };
 
@@ -73,7 +76,12 @@ export class Renderer {
     this.cam.zoom = clamp(Math.min(this.view.w / (right - left), this.view.h / (bottom - top)), 0.45, 2.6);
     this.cam.x = (left + right) / 2;
     this.cam.y = (top + bottom) / 2;
+    this.fitS = this.cam.zoom * this.dpr;
+    fitDensity(this.fitS, this.dpr);
   }
+
+  /** The character style changed: pick the sprite density again for the fitted view. */
+  restyle() { if (this.fitS) fitDensity(this.fitS, this.dpr); }
 
   w2s(wx, wy) { return [this.cx + (wx - this.cam.x) * this.cam.zoom, this.cy + (wy - this.cam.y) * this.cam.zoom]; }
   s2w(sx, sy) { return [(sx - this.cx) / this.cam.zoom + this.cam.x, (sy - this.cy) / this.cam.zoom + this.cam.y]; }
@@ -241,18 +249,43 @@ export class Renderer {
     // and each one keeps its finished frame; between poses a figure is one blit.
     const s = this.cam.zoom * this.dpr;
     const ww = SPR.x * 2, wh = SPR.top + SPR.bot;
-    const pw = Math.ceil(ww * s), ph = Math.ceil(wh * s);
+    // As pixel art a figure is kept at a whole number of screen pixels per art
+    // pixel and scaled the last little bit when drawn, which keeps every art
+    // pixel the same size at any zoom. It is also animated on fewer frames.
+    const pixel = style.pixel;
+    const up = pixel ? clamp(Math.ceil(s / style.px - 1e-3), 1, 6) : 0;
+    const pw = pixel ? Math.ceil(ww * style.px - 1e-6) * up : Math.ceil(ww * s);
+    const ph = pixel ? Math.ceil(wh * style.px - 1e-6) * up : Math.ceil(wh * s);
     let e = this.sprites.get(a.look);
     if (!e) { e = { cv: document.createElement('canvas') }; e.cx = e.cv.getContext('2d'); this.sprites.set(a.look, e); }
-    const slot = Math.floor((env.t + (a.id % 23) * 0.043) * (o.moving || o.anim ? 15 : 10));
+    const busy = o.moving || o.anim;
+    const slot = Math.floor((env.t + (a.id % 23) * 0.043) * (pixel ? (busy ? 8 : 4) : (busy ? 15 : 10)));
     const sig = `${o.dir}${o.sit ? 's' : ''}${o.moving ? 'm' : ''}|${o.drink || ''}${o.drink ? Math.round((o.left ?? 1) * 6) : ''}${o.sipping ? 'p' : ''}|${o.carry || ''}|${o.anim || ''}|${expr(o)}${o.blink ? 'b' : ''}|${o.lift || 0}`;
-    if (e.sig !== sig || e.slot !== slot || e.pw !== pw || e.ph !== ph) {
-      this.pose(a.look, o, s, pw, ph, e);
-      e.sig = sig; e.slot = slot;
+    const px = pixel ? style.px : 0;
+    const unfit = e.pw !== pw || e.ph !== ph || e.px !== px;
+    const stale = unfit || e.sig !== sig || e.slot !== slot;
+    // Pixel poses are made on the CPU, so a frame only gets to spend so long
+    // on them; a figure that misses out holds its last pose for a frame or
+    // few (never many), which costs the crowd some animation, not the game
+    // its frame rate.
+    if (stale && pixel && !unfit && this.poseMs > POSE_BUDGET && (e.late || 0) < 5) e.late = (e.late || 0) + 1;
+    else if (stale) {
+      if (pixel) {
+        const t0 = performance.now();
+        this.posePixel(a.look, o, up, pw, ph, e);
+        this.poseMs += performance.now() - t0;
+      } else this.pose(a.look, o, s, pw, ph, e);
+      e.sig = sig; e.slot = slot; e.px = px; e.late = 0;
     }
     ctx.save();
     ctx.globalAlpha = alpha;
-    ctx.drawImage(e.cv, 0, 0, pw, ph, sx - SPR.x, sy - SPR.top, ww, wh);
+    if (!pixel) ctx.drawImage(e.cv, 0, 0, pw, ph, sx - SPR.x, sy - SPR.top, ww, wh);
+    else if (Math.abs(s / style.px - up) < 0.01) {
+      // the view the density was fitted to: art pixels sit exactly on device pixels
+      const m = ctx.getTransform();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.drawImage(e.cv, Math.round(m.a * (sx - SPR.x) + m.e), Math.round(m.d * (sy - SPR.top) + m.f));
+    } else ctx.drawImage(e.cv, 0, 0, pw, ph, sx - SPR.x, sy - SPR.top, pw / up / style.px, ph / up / style.px);
     ctx.restore();
     return { a, sx, sy, h: charHeight(a.look) + (o.lift || 0), k: a.x + a.y };
   }
@@ -290,16 +323,35 @@ export class Renderer {
     if (cv.width !== pw || cv.height !== ph) { cv.width = pw; cv.height = ph; } else cx.clearRect(0, 0, pw, ph);
     e.pw = pw; e.ph = ph;
     const r = 0.72 * s;
+    cx.imageSmoothingEnabled = true;
     cx.globalAlpha = 0.9;
     for (const [dx, dy] of [[r, 0], [-r, 0], [0, r], [0, -r], [r * 0.7, r * 0.7], [-r * 0.7, r * 0.7], [r * 0.7, -r * 0.7], [-r * 0.7, -r * 0.7]]) cx.drawImage(so, 0, 0, pw, ph, dx, dy, pw, ph);
     cx.globalAlpha = 1;
     cx.drawImage(sp, 0, 0, pw, ph, 0, 0, pw, ph);
   }
 
+  /** The same frame as pixel art: see pixel.js. */
+  posePixel(look, o, up, pw, ph, e) {
+    if (!this.pixelator) this.pixelator = new Pixelator();
+    if (!e.memo) e.memo = {};
+    const art = this.pixelator.render(SPR.x * 2, SPR.top + SPR.bot, SPR.x, SPR.top, style.px, (c) => drawChar(c, look, o), true, e.memo);
+    const { cv, cx } = e;
+    if (cv.width !== pw || cv.height !== ph) { cv.width = pw; cv.height = ph; } else cx.clearRect(0, 0, pw, ph);
+    e.pw = pw; e.ph = ph;
+    const b = e.memo.box;
+    if (!b) return;
+    // blow up just the part with the figure in it (and its outline)
+    const x = Math.max(0, b[0] - 1), y = Math.max(0, b[1] - 1), w = Math.min(art.width, b[2] + 2) - x, h = Math.min(art.height, b[3] + 2) - y;
+    cx.globalAlpha = 1;
+    cx.imageSmoothingEnabled = false;
+    cx.drawImage(art, x, y, w, h, x * up, y * up, w * up, h * up);
+  }
+
   // ───────────── the frame ─────────────
 
   draw(g, ui = {}, t = 0) {
     this.resize();
+    this.poseMs = 0;
     const { ctx, fgx, W, H, dpr } = this;
     const z = this.cam.zoom;
     const n = g.night;

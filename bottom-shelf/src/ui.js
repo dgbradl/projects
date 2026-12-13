@@ -7,6 +7,7 @@ import {
   BOOKINGS, GOALS, EXPANSIONS, DOW, DOW_LONG, NIGHT_LEN,
 } from './defs.js';
 import { drawChar, drawGlass, charHeight } from './chars.js';
+import { style, Pixelator } from './pixel.js';
 import { itemIcon } from './items.js';
 import { genLook } from './gen.js';
 import { RNG, hashStr, clamp } from './rng.js';
@@ -49,25 +50,36 @@ function drinkImg(id, size = 30) {
 
 // Long-faced kinds are nudged left so the business end stays in frame.
 const SNOUT = { dino: 6, shark: 5, werewolf: 3, possum: 3, pigeon: 2, critic: 3 };
+let facePix = null;
 function faceImg(look, size = 56) {
   if (!look) return '';
   let byLook = faceCache.get(look);
   if (!byLook) { byLook = {}; faceCache.set(look, byLook); }
-  if (!byLook[size]) {
-    const cv = document.createElement('canvas');
-    cv.width = cv.height = size * 2;
-    const c = cv.getContext('2d');
+  const key = style.pixel ? `p${size}` : size;
+  if (!byLook[key]) {
     // Head-and-shoulders crop for anyone tall enough to have shoulders; the
     // small ones (slimes, pigeons) get the whole of themselves in frame.
     const H = charHeight(look);
     const span = Math.min(H + 8, Math.max(34, H * 0.6));
-    const s = (size * 2 * 0.94) / span;
-    c.translate(size - (1.5 + (SNOUT[look.kind] || 0)) * s, size * 2 * 0.09 + H * s);
-    c.scale(s, s);
-    drawChar(c, look, { dir: 0, mood: 74, t: 1, seed: 1, shadow: span > H });
-    byLook[size] = cv.toDataURL();
+    const pose = { dir: 0, mood: 74, t: 1, seed: 1, shadow: span > H };
+    if (style.pixel) {
+      // one art pixel per CSS pixel: a portrait is drawn finer than the figure in the room
+      if (!facePix) facePix = new Pixelator();
+      const u = span / 0.94;                       // the frame, in the drawing's own units
+      const art = facePix.render(u, u, u / 2 - 1.5 - (SNOUT[look.kind] || 0), u * 0.09 + H, size / u, (c) => drawChar(c, look, pose));
+      byLook[key] = art.toDataURL();
+    } else {
+      const cv = document.createElement('canvas');
+      cv.width = cv.height = size * 2;
+      const c = cv.getContext('2d');
+      const s = (size * 2 * 0.94) / span;
+      c.translate(size - (1.5 + (SNOUT[look.kind] || 0)) * s, size * 2 * 0.09 + H * s);
+      c.scale(s, s);
+      drawChar(c, look, pose);
+      byLook[key] = cv.toDataURL();
+    }
   }
-  return `<img class="face" src="${byLook[size]}" width="${size}" height="${size}" alt="">`;
+  return `<img class="face${style.pixel ? ' px' : ''}" src="${byLook[key]}" width="${size}" height="${size}" alt="">`;
 }
 
 const EXTRA_LOOKS = {
@@ -303,7 +315,7 @@ export function createUI(app) {
           <small>${esc(s.quirk || '')}</small>
           <div class="sts"><span title="How fast they work">Speed ${pips(s.speed)}</span><span title="Charm earns tips">Charm ${pips(s.charm)}</span><span title="Grit handles trouble">Grit ${pips(s.grit)}</span></div>
         </div>
-        <div class="pa"><span class="wage">${s.wage ? `${money(s.wage)}<small>/night</small>` : '<small>works for free (it is you)</small>'}</span>${btn}</div>
+        <div class="pa"><span class="wage">${s.wage ? `${money(s.wage)}<small>/night</small>` : '<small>free<br>(it is you)</small>'}</span>${btn}</div>
       </div>`;
       return `
         <section class="card"><h3>Your crew <span class="muted">· ${money(Game.wagesOf(g))}/night in wages</span></h3>
@@ -468,7 +480,7 @@ export function createUI(app) {
 
   function renderPatronCard(a) {
     const g = app.g, ar = ARCH[a.arch];
-    const key = `p${a.id}`;
+    const key = `p${a.id}${style.pixel ? 'x' : ''}`;
     if (cardKey !== key) {
       el.card.innerHTML = `<div class="chead">${faceImg(a.look, 56)}<div><b>${esc(a.name)}</b> ${a.reg ? '<span class="tagreg">regular</span>' : ''}<small>${esc(ar.label)} · ${esc(a.bio || '')}</small></div><button class="x" data-act="card-close">✕</button></div>
         <div class="req"><span>Mood</span><div class="meter" id="c-meter"><i></i></div><b id="c-mood"></b></div>
@@ -640,6 +652,7 @@ export function createUI(app) {
       <p class="muted">Seed “${esc(g.seedStr)}” · day ${g.day} · your game saves itself every morning and after every change.</p>
       <div class="choices">
         <button data-act="close"><b>Back to the bar</b></button>
+        <button data-act="chars"><b>Characters: ${!style.pixel ? 'smooth' : style.grain === 1 ? 'pixel art' : 'chunky pixel art'}</b><small>${!style.pixel ? 'Switch to fine pixel-art sprites.' : style.grain === 1 ? 'Switch to bigger, chunkier pixels.' : 'Switch to the smooth, hand-inked look.'}</small></button>
         <button data-act="quit"><b>Save and go to the title screen</b></button>
         <button data-act="restart"><b>Abandon this bar</b><small>Deletes the save. The regulars will cope.</small></button>
       </div>`);

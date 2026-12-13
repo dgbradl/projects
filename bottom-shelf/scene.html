@@ -4,7 +4,10 @@
 <script type="module">
 import { Renderer } from './src/render.js';
 import * as Game from './src/game.js';
+import { style } from './src/pixel.js';
 const q = new URLSearchParams(location.search);
+if (q.get('chars')) style.pixel = q.get('chars') !== 'smooth';
+if (q.get('px')) { style.px = +q.get('px'); style.locked = true; }
 const g = Game.newGame(q.get('seed') || 'demo');
 if (q.get('cash')) g.cash = +q.get('cash');
 if (q.get('tier')) g.tier = +q.get('tier');

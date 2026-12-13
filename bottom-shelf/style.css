@@ -147,11 +147,12 @@ body.placing #scene { cursor: crosshair; }
 /* people */
 .person { display: flex; gap: 10px; align-items: center; padding: 8px 0; border-top: 1px solid var(--line); }
 .person:first-of-type { border-top: 0; }
+.face.px { image-rendering: pixelated; }
 .face { flex: none; border-radius: 12px; background: radial-gradient(circle at 50% 35%, #3b3460, #1d1934); border: 1px solid var(--line); }
 .pi { flex: 1; min-width: 0; }
 .role { font-size: 11px; color: var(--cyan); white-space: nowrap; }
 .sts { display: flex; flex-wrap: wrap; gap: 2px 10px; font-size: 11px; color: var(--muted); margin-top: 3px; }
-.pa { display: flex; flex-direction: column; align-items: flex-end; gap: 5px; }
+.pa { display: flex; flex-direction: column; align-items: flex-end; gap: 5px; text-align: right; flex: none; }
 .wage { color: var(--gold); font-weight: 600; text-align: right; }
 .wage small { color: var(--muted); font-weight: 400; display: inline; }
 .roleline { font-size: 13px; color: var(--muted); }

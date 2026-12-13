@@ -5,13 +5,26 @@
 <script type="module">
 // Dev page: every character kind in every pose. ?only=a,b picks kinds, ?z=3 zooms, ?n=4 draws n rolls of each,
 // ?lineup shows one relaxed pose each (the cast photo), #anim animates.
-import { drawChar } from './src/chars.js';
+// ?pixel draws them as the game's pixel-art sprites; ?pixel=1.5 sets the density (art pixels per unit).
+import { drawChar as drawSmooth } from './src/chars.js';
+import { Pixelator } from './src/pixel.js';
 import { genLook } from './src/gen.js';
 import { RNG } from './src/rng.js';
 import { ARCH_IDS } from './src/defs.js';
 const q = new URLSearchParams(location.search);
 const Z = +(q.get('z') || 2), N = +(q.get('n') || 1), only = q.get('only') ? q.get('only').split(',') : null;
 const c = document.getElementById('c'), ctx = c.getContext('2d');
+// In pixel mode a figure goes through the same pass the game uses, then is
+// blown up to the sheet's zoom with hard edges.
+const PIXEL = q.has('pixel') ? +(q.get('pixel') || 1) : 0;
+const pix = PIXEL ? new Pixelator() : null;
+function drawChar(cx, look, o) {
+  if (!PIXEL) return drawSmooth(cx, look, o);
+  const art = pix.render(96, 122, 48, 108, PIXEL, (k) => drawSmooth(k, look, o), true);
+  cx.imageSmoothingEnabled = false;
+  cx.drawImage(art, 0, 0, art.width, art.height, -48, -108, 96, 122);
+  cx.imageSmoothingEnabled = true;
+}
 const rng = new RNG(+(q.get('seed') || 7));
 const extra = [{kind:'possum'},{kind:'octopus',col:'#b05ad0',scale:1.05},{kind:'shark'},{kind:'mascot'},{kind:'critic'},{kind:'dino',variant:'gator',skin:'#4a7a3a',shirt:'#18181c',flower:null,scale:1.2}];
 const staff = ['bartender','server','bouncer','janitor'].map((role) => [role, genLook(rng, 'regular')]);

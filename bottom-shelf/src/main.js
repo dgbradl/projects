@@ -8,10 +8,17 @@ import { ITEMS, DRINK_IDS, DRINKS } from './defs.js';
 import { cellsFor, canPlace, canPlaceWall } from './grid.js';
 import { hashStr } from './rng.js';
 import * as Sound from './audio.js';
+import { style as charStyle } from './pixel.js';
 
 const SAVE_KEY = 'bottom-shelf-save-v1';
 const MUTE_KEY = 'bottom-shelf-muted';
 const FX_KEY = 'bottom-shelf-fx';
+const CHARS_KEY = 'bottom-shelf-chars';
+/** How the cast is drawn: 'pixel' (fine pixel art, the default), 'chunky' (bigger pixels) or 'smooth'. */
+function setChars(mode) {
+  charStyle.pixel = mode !== 'smooth';
+  charStyle.grain = mode === 'chunky' ? 2 : 1;
+}
 const STEP = 0.05;
 
 const cv = document.getElementById('scene');
@@ -216,6 +223,14 @@ const ACTS = {
     try { localStorage.setItem(FX_KEY, app.R.fx ? '1' : '0'); } catch { /* fine */ }
     ui.toast(app.R.fx ? 'Fancy lighting on. Bloom, grade, the works.' : 'Fancy lighting off. Faster, flatter, still filthy.', 'info');
     ui.tick();
+  },
+  chars() {
+    // fine pixels → chunky pixels → smooth → …
+    setChars(!charStyle.pixel ? 'pixel' : charStyle.grain === 1 ? 'chunky' : 'smooth');
+    app.R.restyle();
+    try { localStorage.setItem(CHARS_KEY, !charStyle.pixel ? 'smooth' : charStyle.grain === 1 ? 'pixel' : 'chunky'); } catch { /* fine */ }
+    ui.refresh();
+    ui.showMenu();
   },
   help() { ui.showHelp(); },
   menu() { ui.showMenu(); },
@@ -480,6 +495,8 @@ function frame(now) {
 }
 
 try { Sound.setMuted(localStorage.getItem(MUTE_KEY) === '1'); } catch { /* default: sound on */ }
+try { setChars(localStorage.getItem(CHARS_KEY)); } catch { /* default: fine pixel art */ }
+app.R.restyle();
 try {
   const v = localStorage.getItem(FX_KEY);
   if (v !== null) { app.R.fx = v === '1'; gov.auto = false; }
