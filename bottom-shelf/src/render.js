@@ -23,6 +23,13 @@ const U = 32;
 const SPR = { x: 48, top: 108, bot: 14 };
 // Milliseconds a frame may spend re-posing pixel-art figures before the rest wait their turn.
 const POSE_BUDGET = 5;
+const TILE = 192;   // the street is baked in square tiles this many art pixels across
+const CHUNK = 320;  // ...and the far skyline in strips this many wide
+const EVERYWHERE = [-Infinity, -Infinity, Infinity, Infinity];
+let SCENES = 0;
+// Streets and buildings are big and plain next to a face: unless the pixels
+// are coarse, one sample for each is enough, and they are the costly ones.
+const citySamples = () => (style.px >= 1.4 ? 1 : 2);
 
 const mkCanvas = () => { const c = document.createElement('canvas'); return [c, c.getContext('2d')]; };
 
@@ -86,11 +93,22 @@ export class Renderer {
     const first = !this.fitS;
     this.fitS = this.cam.zoom * this.dpr;
     if (lazy && !first) this.refitAt = performance.now() + 250;
-    else { this.refitAt = 0; fitDensity(this.fitS, this.dpr); }
+    else this.restyle();
   }
 
-  /** The art style changed: pick the sprite density again for the fitted view. */
-  restyle() { if (this.fitS) { this.refitAt = 0; fitDensity(this.fitS, this.dpr); } }
+  /** The art style changed (or the view has settled): pick the sprite density again for the fitted view. */
+  restyle() {
+    if (!this.fitS) return;
+    this.refitAt = 0;
+    fitDensity(this.fitS, this.dpr);
+    this.artS = this.fitS;   // the view the pixel grid was laid out for
+  }
+
+  /** The part of the world on screen, and `m` beyond: [x0, y0, x1, y1] in world units. */
+  seen(m = 0) {
+    const z = this.cam.zoom, x0 = this.cam.x - this.cx / z, y0 = this.cam.y - this.cy / z;
+    return [x0 - m, y0 - m, x0 + this.W / z + m, y0 + this.H / z + m];
+  }
 
   w2s(wx, wy) { return [this.cx + (wx - this.cam.x) * this.cam.zoom, this.cy + (wy - this.cam.y) * this.cam.zoom]; }
   s2w(sx, sy) { return [(sx - this.cx) / this.cam.zoom + this.cam.x, (sy - this.cy) / this.cam.zoom + this.cam.y]; }
@@ -256,6 +274,136 @@ export class Renderer {
       if (this.sprite(ctx, `b${i}`, `${b.x}|${b.y}|${tier}`, [x - 13, y - (WALL_H - 78) - 4, x + 13, y + 8], (c, e) => this.drawBulb(c, b, e, tier))) return;
     }
     this.drawBulb(ctx, b, env, tier);
+  }
+
+  // ───────────── the street and the city as pixel art ─────────────
+
+  /**
+   * The sprite of a piece of the city or street that stands still. If it is
+   * on screen (`view`, from seen()) it is painted at once. If it is not — or
+   * there is no view, because the piece is only being got ready — it waits
+   * for a quiet frame, one piece at a time, and null is returned. That way
+   * most of the block is ready before the camera gets to it.
+   */
+  piece(id, sig, box, paint, opts, view) {
+    const wd = this.world;
+    if (view && box[2] >= view[0] && box[0] <= view[2] && box[3] >= view[1] && box[1] <= view[3]) return wd.get(id, sig, box, paint, { ...opts, must: true });
+    if (!this._ahead && wd.spent < 1 && !wd.fresh(id, sig, opts)) { this._ahead = true; wd.get(id, sig, box, paint, opts); }
+    return null;
+  }
+
+  /**
+   * Something too big for one sprite, as a mosaic of square ones on the art
+   * grid. `rect` is what it covers in world units and `has(x0, y0, x1, y1)`
+   * says whether a tile holds any of it. Returns the tiles on screen.
+   */
+  mosaic(id, sig, rect, paint, has, opts, view, tag = '') {
+    const px = style.px, T = TILE / px, m = 0.01 / px, out = [];
+    for (let j = Math.floor(rect[1] / T); j * T < rect[3]; j++) {
+      for (let i = Math.floor(rect[0] / T); i * T < rect[2]; i++) {
+        const x0 = i * T, y0 = j * T;
+        if (!has(x0, y0, x0 + T, y0 + T)) continue;
+        const e = this.piece(`${id}:${i}:${j}${tag}`, `${sig}|${px}`, [x0 + m, y0 + m, x0 + T - m, y0 + T - m], paint, { ...opts, whole: true }, view);
+        if (e) out.push(e);
+      }
+    }
+    return out;
+  }
+
+  /**
+   * Everything behind the bar — far towers, the block, the buildings — as
+   * pixel sprites. Returns the steps that put it down, back to front, and a
+   * key that changes when any of it does. Haze stays a soft gradient, laid
+   * over the sprites.
+   *
+   * Each piece is kept in two versions, day and night. The one not on show
+   * is painted in quiet frames, so that when night falls (or lifts) the
+   * whole city does not have to be repainted in one go.
+   */
+  cityLayer(sc, env, hz, view) {
+    const { W, dpr } = this, wd = this.world, z = this.cam.zoom;
+    const zf = this.artS / dpr, u = zf / style.px;   // the fitted zoom, and an art pixel in CSS pixels at that zoom
+    const ss = citySamples();
+    const steps = [], vers = [];
+    const sl = sc.slab, T = S.SLAB_T;
+    const faces = (x0, y0, x1, y1) => {
+      const c = [[x0, y0], [x1, y0], [x0, y1], [x1, y1]];
+      const a = c.map(([sx, sy]) => { const fx = sx / HW + sl.y1; return [fx, sy - (fx + sl.y1) * HH]; });   // along the left face, and how far down it
+      const b = c.map(([sx, sy]) => { const fy = sl.x1 - sx / HW; return [fy, sy - (sl.x1 + fy) * HH]; });   // the same for the right one
+      const off = (q, lo, hi) => q.every((v) => v[0] < lo) || q.every((v) => v[0] > hi) || q.every((v) => v[1] < -3) || q.every((v) => v[1] > T + 5);
+      return !off(a, sl.x0, sl.x1) || !off(b, sl.y0, sl.y1);
+    };
+    const fr = [(sl.x0 - sl.y1) * HW, Math.min(sl.x0 + sl.y1, sl.x1 + sl.y0) * HH - 3, (sl.x1 - sl.y0) * HW, (sl.x1 + sl.y1) * HH + T + 5];
+    const bx0 = sc.w + 3.2, bx1 = sc.w + PAD - 0.4;
+    const pass = (N, live) => {
+      const tag = N ? '@n' : '@d', as = { night: N }, vw = live ? view : null, all = live ? EVERYWHERE : null;
+      const put = (e, zz = this.wz, ex = this.wex, ey = this.wey) => { if (e && live) { vers.push(e.ver); steps.push((x) => wd.blit(x, e, zz, ex, ey)); } };
+      const smooth = (f) => { if (live) steps.push(f); };
+      // The far towers are three flat layers that slide past each other, so
+      // each is drawn in strips, in its own units (CSS pixels at the fitted
+      // zoom, with every edge on the art grid), and placed where the layer is.
+      for (let L = 0; L < 3; L++) {
+        const kf = S.SKY_SIZE[L] * Math.sqrt(zf), kk = S.SKY_SIZE[L] * Math.sqrt(z);
+        const sd = dpr * Math.sqrt(z / zf), ex = (W / 2 - this.cam.x * z * S.SKY_PAR[L]) * dpr, ey = hz * dpr, cw = CHUNK * u;
+        for (let i = Math.floor(-ex / sd / cw); i * cw * sd + ex < W * dpr; i++) {
+          const lo = i * cw, hi = lo + cw, rise = S.skylineRise(sc, L, kf, lo, hi);
+          if (!rise) continue;
+          const paint = (c, e) => S.skylineLayer(c, sc, e, L, kf, 0, 0, hi, u, lo);
+          put(this.piece(`far${L}:${i}${tag}`, `${sc._id}|${u}|${zf}`, [lo + 0.01 * u, -rise - 4 * u, hi - 0.01 * u, 2 * u], paint, { scale: 1 / zf, ss: 1, whole: true, as }, all), sd, ex, ey);
+        }
+        smooth((x) => { x.setTransform(dpr, 0, 0, dpr, 0, 0); S.skylineHaze(x, env, L, kk, hz, W); });
+      }
+      // the block's cut faces, then its top (which the street covers)
+      for (const e of this.mosaic('slab', `${sc._id}`, fr, (c, e) => S.drawSlabFaces(c, sc, e), faces, { ss, as }, vw, tag)) put(e);
+      smooth((x) => { this.setWorld(x); S.drawSlabTop(x, sc, env); });
+      // Buildings, one sprite each. Which windows are lit moves on now and
+      // then, a building at a time, so it never costs more than one repaint.
+      const building = (b) => {
+        const stamp = N ? Math.floor((env.t + b.i * 4.7) / (S.EPOCH * 3)) : 0;
+        const box = [(b.x0 - b.y1) * HW - 6, (b.x0 + b.y0) * HH - b.h - 64, (b.x1 - b.y0) * HW + 6, (b.x1 + b.y1) * HH + 8];
+        put(this.piece(`bd${b.i}${tag}`, `${sc._id}`, box, (c, e) => S.drawBuilding(c, b, e, sc, stamp), { stamp, ss, line: 1, as }, vw));
+      };
+      for (const b of sc.back) building(b);
+      for (let i = 0; i + 1 < sc.back.length; i++) put(this.piece(`wire${i}${tag}`, `${sc._id}`, S.wireBox(sc, i), (c, e) => S.drawWire(c, sc, e, i), { line: 1, as }, vw));
+      smooth((x) => { this.setWorld(x); S.backHaze(x, sc, env); });
+      put(this.piece(`billboard${tag}`, `${sc._id}`, [(bx0 - 0.45) * HW - 8, (bx0 + 0.45) * HH - 132, (bx1 - 0.45) * HW + 12, (bx1 + 0.45) * HH + 12], (c, e) => S.drawBillboard(c, sc, e), { ss, line: 1, as }, vw));
+      for (const b of sc.left) building(b);
+    };
+    pass(env.night, true);
+    pass(!env.night, false);
+    S.backdropGlows(sc, env);
+    return { steps, key: `${style.px}|${this.artS}|${vers.join(',')}` };
+  }
+
+  /** The street's ground as a mosaic of pixel tiles (the ones on screen). */
+  streetTiles(sc, g, view) {
+    const sl = sc.slab, lift = 70, e = 0.4;
+    const r1 = [sc.w - e, sl.x1 + e, -e, sc.h + e], r2 = [sl.x0 - e, sl.x1 + e, sc.h - e, sl.y1 + e];   // alley and lot; pavement and road
+    const has = (x0, y0, x1, y1) => {
+      const q = [unP(x0, y0), unP(x1, y0), unP(x0, y1 + lift), unP(x1, y1 + lift)];
+      const off = (r) => q.every((v) => v[0] < r[0]) || q.every((v) => v[0] > r[1]) || q.every((v) => v[1] < r[2]) || q.every((v) => v[1] > r[3]);
+      return !off(r1) || !off(r2);
+    };
+    const rect = [(sl.x0 - sl.y1) * HW, (sl.x0 + sl.y0) * HH - lift, (sl.x1 - sl.y0) * HW, (sl.x1 + sl.y1) * HH + 2];
+    return this.mosaic('street', `${sc._id}`, rect, (c, en) => S.drawStreet(c, sc, g, en), has, { ss: citySamples(), line: 1 }, view);
+  }
+
+  /** Something standing on the street: a sprite if it can be one, and its smoke either way. */
+  prop(ctx, o, env) {
+    let done = false;
+    if (style.pixel && o.id && o.f) {
+      const e = this.world.get(`p:${o.id}`, o.sig, o.box, o.f, { stamp: o.stamp, outline: !!o.outline, line: 1 });
+      if (e) {
+        // one that moves is drawn once, standing still, and slid along the art grid
+        const dx = o.dx ? Math.round(o.dx * e.px) / e.px : 0, dy = o.dy ? Math.round(o.dy * e.px) / e.px : 0;
+        ctx.globalAlpha = o.alpha ?? 1;
+        this.world.blit(ctx, e, this.wz, this.wex + dx * this.wz, this.wey + dy * this.wz);
+        ctx.globalAlpha = 1;
+        ctx.setTransform(this.wz, 0, 0, this.wz, this.wex, this.wey);
+        done = true;
+      }
+    }
+    S.drawProp(ctx, o, env, !done);
   }
 
   /** Repaint a static layer only when what it shows has changed. */
@@ -461,30 +609,55 @@ export class Renderer {
       t, night, music: night && n.music, flicker: !!g.problems.flicker, weather: g.forecast ? g.forecast.weather : 'clear',
       special: g.forecast ? g.forecast.special : null, flash: 0, tier: g.tier,
     };
-    const wet = env.weather === 'rain' || env.weather === 'storm';
+    const wet = env.wet = env.weather === 'rain' || env.weather === 'storm';
     if (env.weather === 'storm') {
       const lap = Math.floor(t / 7.3), ph = t - lap * 7.3, off = hash2(lap, 1, 9) * 4;
       env.flash = ph > off && ph < off + 0.1 ? 1 : ph > off + 0.16 && ph < off + 0.3 ? 0.55 : 0;
     }
     this.picks = [];
+    if (!sc._id) sc._id = ++SCENES;
+    if (!this.artS) this.artS = this.fitS || z * dpr;
     this.world.begin(env);
+    this._ahead = false;
+    // A block not drawn before, or one that has just changed from end to end
+    // (night fell, the weather turned, the pixels changed size): all its
+    // sprites are painted now, in one slow frame, not a few at a time.
+    const look = `${sc._id}|${night ? 1 : 0}|${env.weather}|${style.px}|${this.artS}`;
+    if (pix && look !== this._look) this.world.rush();
+    this._look = pix ? look : '';
     this.wz = z * dpr;
     this.wex = Math.round((this.cx - this.cam.x * z) * dpr);
     this.wey = Math.round((this.cy - this.cam.y * z) * dpr);
-    const camKey = `${this.cam.x.toFixed(2)}|${this.cam.y.toFixed(2)}|${z.toFixed(4)}|${this.cx}|${this.cy}|${sc.key}|${night ? 1 : 0}|${env.weather}`;
+    const camKey = `${this.cam.x.toFixed(2)}|${this.cam.y.toFixed(2)}|${z.toFixed(4)}|${this.cx}|${this.cy}|${sc.key}|${sc._id}|${night ? 1 : 0}|${env.weather}`;
+    const view = pix ? this.seen(48) : null;
 
     // ── sky, then the cached city behind the bar ──
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
     const hz = this.cy + (-80 - this.cam.y * 0.55) * z;
-    S.drawSky(ctx, W, H, env, hz);
-    this.cached('bg', this.bg, this.bgx, `${camKey}|${night ? Math.floor(t / 13) : 0}`, (x) => {
-      x.setTransform(dpr, 0, 0, dpr, 0, 0);
-      S.drawSkyline(x, sc, env, W, hz, this.cam.x * z, Math.sqrt(z));
-      this.setWorld(x);
-      S.drawSlab(x, sc, env);
-      S.drawBackdrop(x, sc, env);
-    });
+    const zf = this.artS / dpr;
+    S.drawSky(ctx, W, H, env, hz, pix ? {
+      u: zf / style.px,
+      sprite: (id, sig, box, paint, x, y) => {
+        const e = this.world.get(`sky:${id}`, sig, box, paint, { scale: 1 / zf });
+        if (!e) return false;
+        this.world.blit(ctx, e, dpr, Math.round(x * dpr), Math.round(y * dpr));
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        return true;
+      },
+    } : null);
+    if (pix) {
+      const city = this.cityLayer(sc, env, hz, view);
+      this.cached('bg', this.bg, this.bgx, `${camKey}|${city.key}`, (x) => { for (const step of city.steps) step(x); });
+    } else {
+      this.cached('bg', this.bg, this.bgx, `${camKey}|${night ? Math.floor(t / S.EPOCH) : 0}`, (x) => {
+        x.setTransform(dpr, 0, 0, dpr, 0, 0);
+        S.drawSkyline(x, sc, env, W, hz, this.cam.x * z, Math.sqrt(z));
+        this.setWorld(x);
+        S.drawSlab(x, sc, env);
+        S.drawBackdrop(x, sc, env);
+      });
+    }
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.drawImage(this.bg, 0, 0);
     this.setWorld(ctx);
@@ -497,9 +670,11 @@ export class Renderer {
     const grime = g.room.grime;
     for (let i = 0; i < grime.length; i++) gk = (gk * 31 + Math.round(grime[i] * 12)) | 0;
     const shell = pix ? this.shellLayer(g, sc) : null;
-    this.cached('gd', this.gd, this.gdx, `${camKey}|${g.floor}|${g.wall}|${gk}|${g.problems.sticky ? 1 : 0}${g.problems.flicker ? 1 : 0}|${shell ? `${shell.ver}@${shell.px}` : pix ? 'wait' : 'smooth'}`, (x) => {
+    const tiles = pix ? this.streetTiles(sc, g, view) : null;
+    this.cached('gd', this.gd, this.gdx, `${camKey}|${g.floor}|${g.wall}|${gk}|${g.problems.sticky ? 1 : 0}${g.problems.flicker ? 1 : 0}|${shell ? `${shell.ver}@${shell.px}` : pix ? 'wait' : 'smooth'}|${tiles ? `${style.px}:${tiles.map((e) => e.ver).join(',')}` : ''}`, (x) => {
+      if (tiles) for (const e of tiles) this.world.blit(x, e, this.wz, this.wex, this.wey);
       this.setWorld(x);
-      S.drawStreet(x, sc, g, env);
+      if (!tiles) S.drawStreet(x, sc, g, env);
       if (shell) this.world.blit(x, shell, this.wz, this.wex, this.wey);
       else { S.drawFloor(x, g, sc); S.drawBackWalls(x, g, sc); }
     });
@@ -510,7 +685,8 @@ export class Renderer {
     fgx.clearRect(0, 0, this.fg.width, this.fg.height);
     fgx.drawImage(this.gd, 0, 0);
     this.setWorld(fgx);
-    S.streetFx(fgx, sc, g, env);
+    S.streetFx(fgx, sc, g, env, !pix);
+    if (pix && S.eyesOpen(env) && !this.sprite(fgx, 'eyes', `${sc._id}`, S.eyesBox(sc), (c) => S.drawEyes(c, sc))) S.drawEyes(fgx, sc);
 
     // gather everything that gets depth-sorted
     const moving = ui.ghost && ui.ghost.uid != null ? ui.ghost.uid : -1;
@@ -597,7 +773,7 @@ export class Renderer {
     for (const d of D) d.f(fgx);
     if (!pix || !this.sprite(fgx, 'stubs', `${w}x${h}|${g.room.doorX}|${g.wall}|${sc.winX}|${g.problems.window ? 1 : 0}|${sc.seed}`, [-(h + 0.5) * HW, Math.min((w - 0.5) * HH - 24, h * HH - 84), (w + 0.5) * HW, (w + h + 0.5) * HH + 4], (c, e) => S.drawStubs(c, g, sc, e))) S.drawStubs(fgx, g, sc, env);
     O.sort((a, b) => a.k - b.k);
-    for (const d of O) d.f(fgx);
+    for (const d of O) { if (d.a) d.f(fgx); else this.prop(fgx, d, env); }
 
     // ── lighting ──
     if (night) {

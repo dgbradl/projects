@@ -31,9 +31,53 @@ function cloud(ctx, x, y, s, top, bot, a) {
   for (const [dx, dy, r] of [[0, 0, 54], [40, 6, 38], [-42, 8, 36], [10, -12, 34], [-16, -6, 28]]) soft(ctx, top, x + dx * s, y + dy * s, r * s * 1.2, r * s * 0.4, a);
 }
 
-export function drawSky(ctx, W, H, env, hz) {
+function moon(c, env, r, full) {
+  c.save();
+  c.beginPath(); c.arc(0, 0, r, 0, TAU); c.clip();
+  const mg = c.createLinearGradient(-r, -r, r, r);
+  mg.addColorStop(0, '#fffbe8'); mg.addColorStop(1, '#e6d6a8');
+  c.fillStyle = mg; c.fillRect(-r, -r, r * 2, r * 2);
+  c.fillStyle = 'rgba(170,150,120,0.35)';
+  for (const [dx, dy, cr] of [[-8, -6, 5], [7, 3, 6.5], [-3, 10, 3.5], [9, -11, 3], [-13, 5, 2.5]]) { c.beginPath(); c.arc(dx, dy, cr, 0, TAU); c.fill(); }
+  if (!full) { c.fillStyle = skyColors(env)[0]; c.globalAlpha = 0.94; c.beginPath(); c.arc(11, -5, r * 0.95, 0, TAU); c.fill(); c.globalAlpha = 1; }
+  c.restore();
+}
+
+function saucer(c, env) {
+  c.fillStyle = '#b4f5e0'; c.beginPath(); c.ellipse(0, -5, 11, 9, 0, Math.PI, 0); c.fill();
+  c.fillStyle = 'rgba(255,255,255,0.5)'; c.beginPath(); c.ellipse(-3, -9, 3.5, 2, -0.4, 0, TAU); c.fill();
+  const hull = c.createLinearGradient(0, -8, 0, 8);
+  hull.addColorStop(0, '#d6dae6'); hull.addColorStop(1, '#6a6f84');
+  c.fillStyle = hull; c.beginPath(); c.ellipse(0, 0, 30, 8, 0, 0, TAU); c.fill();
+  c.fillStyle = '#4e5368'; c.beginPath(); c.ellipse(0, 2.5, 22, 4.5, 0, 0, Math.PI); c.fill();
+  for (const [lx, ly, col] of saucerLights(env.t)) { c.fillStyle = col; c.beginPath(); c.arc(lx, ly, 1.7, 0, TAU); c.fill(); }
+}
+
+function saucerLights(t) {
+  const out = [];
+  for (let k = 0; k < 5; k++) {
+    const on = (Math.floor(t * 4) + k) % 5 === 0;
+    out.push([-20 + k * 10, 0.5 + (k === 2 ? 1.5 : Math.abs(k - 2) === 1 ? 1 : 0), on ? '#fff6a0' : ['#ff5fa2', '#56e0ff', '#9be36b'][k % 3]]);
+  }
+  return out;
+}
+
+/**
+ * The sky. `art` is for pixel art: { u, sprite(id, sig, box, paint, x, y) },
+ * where u is the pitch of the pixel grid — the stars land on it — and sprite
+ * draws a solid thing (the moon, the sun, a visitor) as a pixel sprite at
+ * (x, y), answering false if it could not. Gradients, glows and clouds are
+ * light and weather, and stay soft either way.
+ */
+export function drawSky(ctx, W, H, env, hz, art = null) {
   const c = skyColors(env);
   const N = env.night;
+  const u = art ? art.u : 0;
+  const put = (id, sig, x, y, half, paint) => {
+    if (u) { x = Math.round(x / u) * u; y = Math.round(y / u) * u; }
+    if (art && art.sprite(id, sig, [-half, -half, half, half], paint, x, y)) return;
+    ctx.save(); ctx.translate(x, y); paint(ctx, env); ctx.restore();
+  };
   const below = ctx.createLinearGradient(0, hz, 0, Math.max(hz + 1, H));
   below.addColorStop(0, c[3]); below.addColorStop(0.45, N ? '#150d2a' : mix(c[3], '#59688a', 0.55)); below.addColorStop(1, N ? '#07050f' : '#3d4a6a');
   ctx.fillStyle = below; ctx.fillRect(0, 0, W, H);
@@ -48,8 +92,16 @@ export function drawSky(ctx, W, H, env, hz) {
       for (let i = 0; i < 170; i++) {
         const tw = 0.5 + 0.5 * Math.sin(env.t * (0.4 + hash2(i, 3, 77) * 1.2) + i * 1.7);
         const b = hash2(i, 4, 77);
-        const x = hash2(i, 1, 77) * W, y = hash2(i, 2, 77) * hz * 0.8;
+        let x = hash2(i, 1, 77) * W, y = hash2(i, 2, 77) * hz * 0.8;
         ctx.fillStyle = `rgba(${b > 0.7 ? '255,236,210' : '220,230,255'},${0.14 + 0.6 * tw * b})`;
+        if (u) {
+          // whole pixels, on the grid
+          x = Math.round(x / u) * u; y = Math.round(y / u) * u;
+          const s = b > 0.93 ? 2 * u : u;
+          ctx.fillRect(x, y, s, s);
+          if (b > 0.96) { ctx.fillRect(x - 2 * u, y, s + 4 * u, u); ctx.fillRect(x, y - 2 * u, u, s + 4 * u); }
+          continue;
+        }
         const s = b > 0.93 ? 2.2 : b > 0.6 ? 1.5 : 1;
         ctx.fillRect(x, y, s, s);
         if (b > 0.96) { ctx.fillRect(x - 3, y + 0.6, 8, 0.8); ctx.fillRect(x + 0.6, y - 3, 0.8, 8); }
@@ -62,15 +114,7 @@ export function drawSky(ctx, W, H, env, hz) {
       const mx = W * 0.83, my = Math.max(64, hz * 0.2), r = 25;
       const full = env.special === 'fullmoon';
       soft(ctx, '#ffe9c0', mx, my, r * (full ? 7 : 4.6), r * (full ? 7 : 4.6), full ? 0.34 : 0.2);
-      ctx.save();
-      ctx.beginPath(); ctx.arc(mx, my, r, 0, TAU); ctx.clip();
-      const mg = ctx.createLinearGradient(mx - r, my - r, mx + r, my + r);
-      mg.addColorStop(0, '#fffbe8'); mg.addColorStop(1, '#e6d6a8');
-      ctx.fillStyle = mg; ctx.fillRect(mx - r, my - r, r * 2, r * 2);
-      ctx.fillStyle = 'rgba(170,150,120,0.35)';
-      for (const [dx, dy, cr] of [[-8, -6, 5], [7, 3, 6.5], [-3, 10, 3.5], [9, -11, 3], [-13, 5, 2.5]]) { ctx.beginPath(); ctx.arc(mx + dx, my + dy, cr, 0, TAU); ctx.fill(); }
-      if (!full) { ctx.fillStyle = c[0]; ctx.globalAlpha = 0.94; ctx.beginPath(); ctx.arc(mx + 11, my - 5, r * 0.95, 0, TAU); ctx.fill(); ctx.globalAlpha = 1; }
-      ctx.restore();
+      put('moon', full ? 'full' : '', mx, my, r + 2, (g, e) => moon(g, e, r, full));
     }
     const nc = clear ? 4 : 9;
     for (let k = 0; k < nc; k++) {
@@ -84,26 +128,15 @@ export function drawSky(ctx, W, H, env, hz) {
       ctx.fillStyle = beam;
       ctx.beginPath(); ctx.moveTo(ux - 9, uy + 4); ctx.lineTo(ux + 9, uy + 4); ctx.lineTo(ux + 52, uy + 190); ctx.lineTo(ux - 52, uy + 190); ctx.fill();
       soft(ctx, '#8affd0', ux, uy, 70, 30, 0.35);
-      ctx.fillStyle = '#b4f5e0'; ctx.beginPath(); ctx.ellipse(ux, uy - 5, 11, 9, 0, Math.PI, 0); ctx.fill();
-      ctx.fillStyle = 'rgba(255,255,255,0.5)'; ctx.beginPath(); ctx.ellipse(ux - 3, uy - 9, 3.5, 2, -0.4, 0, TAU); ctx.fill();
-      const hull = ctx.createLinearGradient(0, uy - 8, 0, uy + 8);
-      hull.addColorStop(0, '#d6dae6'); hull.addColorStop(1, '#6a6f84');
-      ctx.fillStyle = hull; ctx.beginPath(); ctx.ellipse(ux, uy, 30, 8, 0, 0, TAU); ctx.fill();
-      ctx.fillStyle = '#4e5368'; ctx.beginPath(); ctx.ellipse(ux, uy + 2.5, 22, 4.5, 0, 0, Math.PI); ctx.fill();
-      for (let k = 0; k < 5; k++) {
-        const on = (Math.floor(env.t * 4) + k) % 5 === 0;
-        const col = on ? '#fff6a0' : ['#ff5fa2', '#56e0ff', '#9be36b'][k % 3];
-        const lx = ux - 20 + k * 10, ly = uy + 0.5 + (k === 2 ? 1.5 : Math.abs(k - 2) === 1 ? 1 : 0);
-        soft(ctx, col, lx, ly, 7, 7, 0.5);
-        ctx.fillStyle = col; ctx.beginPath(); ctx.arc(lx, ly, 1.7, 0, TAU); ctx.fill();
-      }
+      for (const [lx, ly, col] of saucerLights(env.t)) soft(ctx, col, ux + lx, uy + ly, 7, 7, 0.5);
+      put('saucer', '', ux, uy, 34, saucer);
     }
   } else {
     const sx = W * 0.13, sy = Math.max(60, hz - 78);
     if (clear) {
       soft(ctx, '#ffd9a0', sx, sy, 520, 300, 0.55);
       soft(ctx, '#fff0cc', sx, sy, 150, 150, 0.85);
-      ctx.fillStyle = '#fffaf0'; ctx.beginPath(); ctx.arc(sx, sy, 26, 0, TAU); ctx.fill();
+      put('sun', '', sx, sy, 28, (g) => { g.fillStyle = '#fffaf0'; g.beginPath(); g.arc(0, 0, 26, 0, TAU); g.fill(); });
       soft(ctx, '#ffb070', W * 0.5, hz - 4, W * 0.8, 60, 0.4);
     }
     const nc = clear ? 5 : env.weather === 'fog' ? 3 : 11;
@@ -130,47 +163,82 @@ export function drawFlash(ctx, W, H, env, hz) {
   }
 }
 
-/** Distant towers in three depth layers, each sinking further into the haze. */
-export function drawSkyline(ctx, sc, env, W, hz, ox, k) {
+// Distant towers in three depth layers, each sinking further into the haze.
+// A layer is flat, so it can be drawn once and slid sideways for parallax.
+export const SKY_PAR = [0.1, 0.17, 0.26];
+export const SKY_SIZE = [0.46, 0.6, 0.78];
+
+/**
+ * One layer of towers. x0 is where the layer's own origin sits, hz the
+ * horizon and kk its scale; nothing wholly outside lo…W is drawn. With u > 0
+ * every edge lands on a grid of that pitch, for pixel art.
+ */
+export function skylineLayer(ctx, sc, env, L, kk, x0, hz, W = Infinity, u = 0, lo = 0) {
   const N = env.night;
-  const c = skyColors(env);
-  const haze = c[3];
-  const tones = N ? ['#231a4c', '#181238', '#0d0a24'] : [mix('#8fa2bc', haze, 0.55), mix('#6f819c', haze, 0.32), mix('#55627c', haze, 0.14)];
-  const par = [0.1, 0.17, 0.26], sizes = [0.46, 0.6, 0.78];
-  for (let L = 0; L < 3; L++) {
-    const kk = sizes[L] * k;
-    const tone = tones[L];
-    for (const s of sc.skyline) {
-      if (s.L !== L) continue;
-      const x = W / 2 + s.x * kk - ox * par[L], bw = s.w * kk, bh = s.h * kk;
-      if (x + bw < 0 || x > W) continue;
-      const yt = hz - bh;
-      ctx.fillStyle = tone; ctx.fillRect(x, yt, bw, bh + 2);
-      if (s.top) ctx.fillRect(x + bw * 0.22, yt - s.top * kk, bw * 0.56, s.top * kk + 1);
-      // the side away from the light
-      ctx.fillStyle = N ? 'rgba(0,0,8,0.3)' : 'rgba(20,24,60,0.2)';
-      ctx.fillRect(x + bw * 0.64, yt, bw * 0.36, bh + 2);
-      if (!N) { ctx.fillStyle = 'rgba(255,214,170,0.22)'; ctx.fillRect(x, yt, 1.5, bh); }
-      if (s.spire) { ctx.fillStyle = tone; ctx.fillRect(x + bw / 2 - 1, yt - (s.top + 30) * kk, 2, 30 * kk + 1); }
-      if (N) {
-        const cols = Math.max(2, Math.floor(bw / (L === 2 ? 5 : 6))), rows = Math.max(3, Math.floor(bh / (L === 2 ? 7 : 9)));
-        const dens = 0.16 + hash2(s.id, 9, 3) * 0.3;
-        for (let r = 0; r < rows; r++) {
-          for (let cc = 0; cc < cols; cc++) {
-            const hv = hash2(cc + s.id * 31, r, 9);
-            if (hv > dens) continue;
-            ctx.fillStyle = hv < dens * 0.25 ? `rgba(170,214,255,${0.3 + L * 0.2})` : `rgba(255,214,140,${0.28 + L * 0.22})`;
-            ctx.fillRect(x + 2 + cc * (bw - 4) / cols, yt + 4 + r * (bh - 6) / rows, L === 2 ? 2.2 : 1.6, L === 2 ? 2.8 : 2);
-          }
+  const haze = N ? null : skyColors(env)[3];   // by night the towers are the same in any weather
+  const tone = N ? ['#231a4c', '#181238', '#0d0a24'][L] : [mix('#8fa2bc', haze, 0.55), mix('#6f819c', haze, 0.32), mix('#55627c', haze, 0.14)][L];
+  const q = u ? (v) => Math.round(v / u) * u : (v) => v;
+  const m = u ? (v) => Math.max(u, Math.round(v / u) * u) : (v) => v;   // a size that survives the grid
+  for (const s of sc.skyline) {
+    if (s.L !== L) continue;
+    const x = q(x0 + s.x * kk), bw = m(s.w * kk), bh = m(s.h * kk);
+    if (x + bw < lo || x > W) continue;
+    const yt = q(hz - bh), top = s.top ? m(s.top * kk) : 0;
+    ctx.fillStyle = tone; ctx.fillRect(x, yt, bw, bh + 2);
+    if (top) ctx.fillRect(q(x + bw * 0.22), yt - top, m(bw * 0.56), top + 1);
+    // the side away from the light
+    ctx.fillStyle = N ? 'rgba(0,0,8,0.3)' : 'rgba(20,24,60,0.2)';
+    const sx = q(x + bw * 0.64);
+    ctx.fillRect(sx, yt, x + bw - sx, bh + 2);
+    if (!N) { ctx.fillStyle = 'rgba(255,214,170,0.22)'; ctx.fillRect(x, yt, u || 1.5, bh); }
+    if (s.spire) { ctx.fillStyle = tone; ctx.fillRect(q(x + bw / 2 - 1), yt - top - m(30 * kk), u || 2, m(30 * kk) + 1); }
+    if (N) {
+      const cols = Math.max(2, Math.floor(bw / (L === 2 ? 5 : 6))), rows = Math.max(3, Math.floor(bh / (L === 2 ? 7 : 9)));
+      const dens = 0.16 + hash2(s.id, 9, 3) * 0.3;
+      const ww = m(L === 2 ? 2.2 : 1.6), wh = m(L === 2 ? 2.8 : 2);
+      // on a grid the windows keep an even pitch, or they would look scattered
+      const px = u ? Math.max(ww + u, Math.floor((bw - 4) / cols / u) * u) : (bw - 4) / cols, py = u ? Math.max(wh + u, Math.floor((bh - 6) / rows / u) * u) : (bh - 6) / rows;
+      const wx = q(x + 2), wy = q(yt + 4);
+      for (let r = 0; r < rows; r++) {
+        for (let cc = 0; cc < cols; cc++) {
+          const hv = hash2(cc + s.id * 31, r, 9);
+          if (hv > dens) continue;
+          if (wx + cc * px + ww > x + bw - (u || 1) || wy + r * py + wh > hz) continue;
+          ctx.fillStyle = hv < dens * 0.25 ? `rgba(170,214,255,${0.3 + L * 0.2})` : `rgba(255,214,140,${0.28 + L * 0.22})`;
+          ctx.fillRect(wx + cc * px, wy + r * py, ww, wh);
         }
-      } else if (L > 0) {
-        ctx.fillStyle = 'rgba(20,30,60,0.1)';
-        for (let yy = yt + 5; yy < hz; yy += 6 * kk + 2) ctx.fillRect(x + 2, yy, bw - 4, 1.4);
       }
+    } else if (L > 0) {
+      ctx.fillStyle = 'rgba(20,30,60,0.1)';
+      const step = m(6 * kk + 2), lx = x + (u ? u : 2);
+      for (let yy = q(yt + 5); yy < hz; yy += step) ctx.fillRect(lx, yy, bw - 2 * (lx - x), u || 1.4);
     }
-    const gr = ctx.createLinearGradient(0, hz - 210 * kk, 0, hz);
-    gr.addColorStop(0, rgba(haze, 0)); gr.addColorStop(1, rgba(haze, L === 2 ? 0.72 : 0.9));
-    ctx.fillStyle = gr; ctx.fillRect(0, hz - 210 * kk, W, 210 * kk + 3);
+  }
+}
+
+/** How far above the horizon layer L reaches between lo and hi (0 if nothing stands there). */
+export function skylineRise(sc, L, kk, lo, hi) {
+  let top = 0;
+  for (const s of sc.skyline) {
+    if (s.L !== L || (s.x + s.w) * kk < lo || s.x * kk > hi) continue;
+    top = Math.max(top, (s.h + s.top + (s.spire ? 30 : 0)) * kk);
+  }
+  return top;
+}
+
+/** The haze a skyline layer stands in. */
+export function skylineHaze(ctx, env, L, kk, hz, W) {
+  const haze = skyColors(env)[3];
+  const gr = ctx.createLinearGradient(0, hz - 210 * kk, 0, hz);
+  gr.addColorStop(0, rgba(haze, 0)); gr.addColorStop(1, rgba(haze, L === 2 ? 0.72 : 0.9));
+  ctx.fillStyle = gr; ctx.fillRect(0, hz - 210 * kk, W, 210 * kk + 3);
+}
+
+export function drawSkyline(ctx, sc, env, W, hz, ox, k) {
+  for (let L = 0; L < 3; L++) {
+    const kk = SKY_SIZE[L] * k;
+    skylineLayer(ctx, sc, env, L, kk, W / 2 - ox * SKY_PAR[L], hz, W);
+    skylineHaze(ctx, env, L, kk, hz, W);
   }
 }
 
@@ -206,12 +274,23 @@ function strata(g, wpx, seed, N, face) {
   g.restore();
 }
 
-export function drawSlab(ctx, sc, env) {
+/** The two cut faces of the block: earth, rubble, pipes. */
+export function drawSlabFaces(ctx, sc, env) {
   const { x0, x1, y0, y1 } = sc.slab;
   const N = env.night;
   onFaceY(ctx, x0, y1, (g) => strata(g, (x1 - x0) * 32, sc.seed, N, 0));
   onFaceX(ctx, x1, y1, (g) => { strata(g, (y1 - y0) * 32, sc.seed, N, 1); g.fillStyle = 'rgba(4,4,20,0.3)'; g.fillRect(0, 0, (y1 - y0) * 32, SLAB_T); });
-  poly(ctx, [P(x0, y0), P(x1, y0), P(x1, y1), P(x0, y1)], N ? '#191922' : '#4c4d55');
+}
+
+/** Its top, which the street and the buildings then cover. */
+export function drawSlabTop(ctx, sc, env) {
+  const { x0, x1, y0, y1 } = sc.slab;
+  poly(ctx, [P(x0, y0), P(x1, y0), P(x1, y1), P(x0, y1)], env.night ? '#191922' : '#4c4d55');
+}
+
+export function drawSlab(ctx, sc, env) {
+  drawSlabFaces(ctx, sc, env);
+  drawSlabTop(ctx, sc, env);
 }
 
 // ───────────────────────── buildings ─────────────────────────
@@ -326,7 +405,7 @@ function blade(g, b, N) {
   }
 }
 
-function facade(g, wpx, b, face, env, sc) {
+function facade(g, wpx, b, face, env, sc, epoch) {
   const N = env.night, H = b.h;
   // material
   if (b.mat === 'brick') texRect(g, 'brick', 0, -H, wpx, H, N ? 0.5 : 0.85, 0.5);
@@ -350,7 +429,6 @@ function facade(g, wpx, b, face, env, sc) {
   const x00 = (wpx - cols * pitch) / 2 + (pitch - ww) / 2;
   const top = -H + 18;
   const floorY = b.shop && face === 0 ? -68 : -26;
-  const epoch = Math.floor(env.t / 13);
   for (let r = 0; top + r * rowH + wh < floorY; r++) {
     const y = top + r * rowH;
     if (r > 0) { g.fillStyle = N ? 'rgba(0,0,0,0.2)' : 'rgba(0,0,0,0.1)'; g.fillRect(0, y - 7.5, wpx, 1.2); g.fillStyle = N ? 'rgba(255,255,255,0.03)' : 'rgba(255,255,255,0.12)'; g.fillRect(0, y - 8.7, wpx, 1.2); }
@@ -453,7 +531,7 @@ function roofStuff(ctx, b, env, sc) {
     ctx.beginPath(); ctx.moveTo(tx, ty); ctx.lineTo(tx, ty - 46); ctx.stroke();
     ctx.lineWidth = 0.9;
     ctx.beginPath(); ctx.moveTo(tx - 8, ty - 32); ctx.lineTo(tx + 8, ty - 32); ctx.moveTo(tx - 5, ty - 39); ctx.lineTo(tx + 5, ty - 39); ctx.moveTo(tx, ty - 40); ctx.lineTo(tx - 14, ty + 2); ctx.moveTo(tx, ty - 40); ctx.lineTo(tx + 14, ty - 3); ctx.stroke();
-    sc.blinkers.push({ x: tx, y: ty - 47, col: '#ff4a4a', seed: b.seed });
+    if (N) sc.blinkers.push({ b, x: tx, y: ty - 47, col: '#ff4a4a', seed: b.seed });
   } else if (b.roof === 2) {
     for (const [ox, oy] of [[-0.9, -0.5], [0.2, -0.2]]) {
       box(ctx, mx + ox, my + oy, h, 0.8, 0.7, 9, metal);
@@ -484,7 +562,7 @@ function roofStuff(ctx, b, env, sc) {
     poly(ctx, sk, N ? '#ffe2a0' : '#a8cce0');
     ctx.strokeStyle = N ? 'rgba(60,30,10,0.6)' : 'rgba(40,50,70,0.5)'; ctx.lineWidth = 0.8;
     ctx.beginPath(); ctx.moveTo((sk[0][0] + sk[1][0]) / 2, (sk[0][1] + sk[1][1]) / 2); ctx.lineTo((sk[2][0] + sk[3][0]) / 2, (sk[2][1] + sk[3][1]) / 2); ctx.stroke();
-    if (N) sc.glows.push({ x: (sk[0][0] + sk[2][0]) / 2, y: (sk[0][1] + sk[2][1]) / 2, r: 26, col: '#ffd98a', a: 0.3 });
+    if (N) sc.roofGlows.push({ b, x: (sk[0][0] + sk[2][0]) / 2, y: (sk[0][1] + sk[2][1]) / 2, r: 26, col: '#ffd98a', a: 0.3 });
     const [dx, dy] = P(x1 - 0.6, y0 + 0.7, h);
     ctx.strokeStyle = dark; ctx.lineWidth = 1.4; ctx.beginPath(); ctx.moveTo(dx, dy); ctx.lineTo(dx, dy - 8); ctx.stroke();
     ctx.fillStyle = metal; ctx.beginPath(); ctx.ellipse(dx + 1, dy - 11, 7, 5, -0.6, 0, TAU); ctx.fill();
@@ -492,9 +570,17 @@ function roofStuff(ctx, b, env, sc) {
   }
 }
 
-function drawBuilding(ctx, b, env, sc) {
+/**
+ * One building. `epoch` picks which of its windows are lit tonight (it moves
+ * on every so often); the tellies and mast lights it turns out to have are
+ * noted on the scene for backdropFx.
+ */
+export function drawBuilding(ctx, b, env, sc, epoch = 0) {
   const { x0, x1, y0, y1, h } = b;
   const N = env.night;
+  // what glows on it at night is found out by painting it at night (and a
+  // painting by day leaves that alone: it may be a spare, made ahead)
+  for (const k of ['tv', 'blinkers', 'roofGlows']) sc[k] = N ? (sc[k] || []).filter((v) => v.b !== b) : sc[k] || [];
   const lit = N ? mix(b.col, '#0d0c2a', 0.72) : mix(b.col, '#ffd6a0', 0.16);
   const dark = N ? mix(b.col, '#07061a', 0.84) : mix(b.col, '#262f5c', 0.46);
   const roofC = N ? mix(b.col, '#06050f', 0.86) : mix(b.col, '#3a3742', 0.66);
@@ -502,14 +588,14 @@ function drawBuilding(ctx, b, env, sc) {
   onFaceY(ctx, x0, y1, (g) => {
     const wpx = (x1 - x0) * 32;
     g.save(); g.beginPath(); g.rect(0, -h, wpx, h); g.clip();
-    facade(g, wpx, b, 0, env, sc);
+    facade(g, wpx, b, 0, env, sc, epoch);
     g.restore();
   });
   poly(ctx, [P(x1, y1), P(x1, y0), P(x1, y0, h), P(x1, y1, h)], dark, dark, 0.6);
   onFaceX(ctx, x1, y1, (g) => {
     const wpx = (y1 - y0) * 32;
     g.save(); g.beginPath(); g.rect(0, -h, wpx, h); g.clip();
-    facade(g, wpx, b, 1, env, sc);
+    facade(g, wpx, b, 1, env, sc, epoch);
     g.restore();
   });
   // roof with a parapet lip
@@ -540,7 +626,7 @@ function adArt(g, art, x, y, s, fg) {
   g.restore();
 }
 
-function drawBillboard(ctx, sc, env) {
+export function drawBillboard(ctx, sc, env) {
   const { w } = sc;
   const N = env.night;
   const x0 = w + 3.2, x1 = w + PAD - 0.4, y = 0.45, z0 = 58, bh = 64;
@@ -603,31 +689,38 @@ function drawBillboard(ctx, sc, env) {
   }, z0);
 }
 
-/** Wires slung between the rooftops, with the usual pair of sneakers. */
-function wires(ctx, sc, env) {
+/** Wire i hangs from back-row building i to the next. Where it hangs: */
+function wireEnds(sc, i) {
+  const a = sc.back[i], b = sc.back[i + 1];
+  return [P(a.x1 - 0.5, -1.2, a.h + 4), P(b.x0 + 0.9, -1.6, b.h + 4)];
+}
+
+/** Room for wire i: [x0, y0, x1, y1]. */
+export function wireBox(sc, i) {
+  const [p, q] = wireEnds(sc, i);
+  return [Math.min(p[0], q[0]) - 8, Math.min(p[1], q[1]) - 4, Math.max(p[0], q[0]) + 10, Math.max(p[1], q[1]) + 36];
+}
+
+/** A wire slung between two rooftops, sometimes with the usual pair of sneakers. */
+export function drawWire(ctx, sc, env, i) {
+  const [p, q] = wireEnds(sc, i);
   ctx.strokeStyle = env.night ? 'rgba(4,4,12,0.8)' : 'rgba(30,30,40,0.6)'; ctx.lineWidth = 0.8;
-  for (let i = 0; i + 1 < sc.back.length; i++) {
-    const a = sc.back[i], b = sc.back[i + 1];
-    const p = P(a.x1 - 0.5, -1.2, a.h + 4), q = P(b.x0 + 0.9, -1.6, b.h + 4);
-    const mx = (p[0] + q[0]) / 2, my = Math.max(p[1], q[1]) + 16;
-    ctx.beginPath(); ctx.moveTo(p[0], p[1]); ctx.quadraticCurveTo(mx, my, q[0], q[1]); ctx.stroke();
-    if (hash2(i, 44, sc.seed) > 0.6) {
-      const sx = mx, sy = (p[1] + q[1]) / 4 + my / 2;
-      ctx.beginPath(); ctx.moveTo(sx - 2, sy); ctx.lineTo(sx - 3, sy + 9); ctx.moveTo(sx + 2, sy); ctx.lineTo(sx + 4, sy + 12); ctx.stroke();
-      ctx.fillStyle = env.night ? '#2a1c24' : '#c94a4a'; ctx.fillRect(sx - 6, sy + 9, 5.5, 3); ctx.fillRect(sx + 2, sy + 12, 5.5, 3);
-      ctx.fillStyle = env.night ? '#3a3a48' : '#f0f0f0'; ctx.fillRect(sx - 6, sy + 11.4, 5.5, 1); ctx.fillRect(sx + 2, sy + 14.4, 5.5, 1);
-    }
+  const mx = (p[0] + q[0]) / 2, my = Math.max(p[1], q[1]) + 16;
+  ctx.beginPath(); ctx.moveTo(p[0], p[1]); ctx.quadraticCurveTo(mx, my, q[0], q[1]); ctx.stroke();
+  if (hash2(i, 44, sc.seed) > 0.6) {
+    const sx = mx, sy = (p[1] + q[1]) / 4 + my / 2;
+    ctx.beginPath(); ctx.moveTo(sx - 2, sy); ctx.lineTo(sx - 3, sy + 9); ctx.moveTo(sx + 2, sy); ctx.lineTo(sx + 4, sy + 12); ctx.stroke();
+    ctx.fillStyle = env.night ? '#2a1c24' : '#c94a4a'; ctx.fillRect(sx - 6, sy + 9, 5.5, 3); ctx.fillRect(sx + 2, sy + 12, 5.5, 3);
+    ctx.fillStyle = env.night ? '#3a3a48' : '#f0f0f0'; ctx.fillRect(sx - 6, sy + 11.4, 5.5, 1); ctx.fillRect(sx + 2, sy + 14.4, 5.5, 1);
   }
 }
 
-/** Buildings behind and beside the bar, drawn in their own night/day palette. */
-export function drawBackdrop(ctx, sc, env) {
-  sc.tv.length = 0;
-  sc.blinkers = [];
-  sc.glows = [];
-  for (const b of sc.back) drawBuilding(ctx, b, env, sc);
-  wires(ctx, sc, env);
-  // a little air between the back row and everything in front of it
+export function drawWires(ctx, sc, env) {
+  for (let i = 0; i + 1 < sc.back.length; i++) drawWire(ctx, sc, env, i);
+}
+
+/** A little air between the back row and everything in front of it: tints whatever is already drawn. */
+export function backHaze(ctx, sc, env) {
   const haze = skyColors(env)[3];
   const top = P(0, 0, 330)[1], bot = P(sc.w, 0, 0)[1] + 40;
   const gr = ctx.createLinearGradient(0, top, 0, bot);
@@ -635,20 +728,35 @@ export function drawBackdrop(ctx, sc, env) {
   ctx.save(); ctx.globalCompositeOperation = 'source-atop'; ctx.fillStyle = gr;
   ctx.fillRect(P(sc.slab.x0, sc.slab.y1)[0] - 50, top, (sc.slab.x1 - sc.slab.x0 + sc.slab.y1 - sc.slab.y0) * 32 + 100, bot - top);
   ctx.restore();
-  drawBillboard(ctx, sc, env);
-  for (const b of sc.left) drawBuilding(ctx, b, env, sc);
+}
+
+/** Where the backdrop's neon throws its haze at night (for backdropFx). */
+export function backdropGlows(sc, env) {
+  sc.glows = [];
+  if (!env.night) return;
   for (const b of sc.back) {
-    if (b.blade && env.night) {
-      const [gx, gy] = P(b.x0 + 0.42, b.y1, b.h - 24 - b.blade.text.length * 6.5);
-      sc.glows.push({ x: gx, y: gy + 7, r: 60, ry: 30 + b.blade.text.length * 9, col: b.blade.col, a: 0.4 });
-    }
+    if (!b.blade) continue;
+    const [gx, gy] = P(b.x0 + 0.42, b.y1, b.h - 24 - b.blade.text.length * 6.5);
+    sc.glows.push({ x: gx, y: gy + 7, r: 60, ry: 30 + b.blade.text.length * 9, col: b.blade.col, a: 0.4 });
   }
-  if (env.night) {
-    for (const b of sc.left) {
-      const [gx, gy] = P((b.x0 + b.x1) / 2, b.y1, 52);
-      sc.glows.push({ x: gx, y: gy, r: (b.x1 - b.x0) * 20, ry: 30, col: b.shop.col, a: 0.32 });
-    }
+  for (const b of sc.left) {
+    const [gx, gy] = P((b.x0 + b.x1) / 2, b.y1, 52);
+    sc.glows.push({ x: gx, y: gy, r: (b.x1 - b.x0) * 20, ry: 30, col: b.shop.col, a: 0.32 });
   }
+}
+
+/** How often a building's lit windows change, in seconds. */
+export const EPOCH = 13;
+
+/** Buildings behind and beside the bar, drawn in their own night/day palette. */
+export function drawBackdrop(ctx, sc, env) {
+  const epoch = Math.floor(env.t / EPOCH);
+  for (const b of sc.back) drawBuilding(ctx, b, env, sc, epoch);
+  drawWires(ctx, sc, env);
+  backHaze(ctx, sc, env);
+  drawBillboard(ctx, sc, env);
+  for (const b of sc.left) drawBuilding(ctx, b, env, sc, epoch);
+  backdropGlows(sc, env);
 }
 
 /** The few bits of the backdrop that move: blinking masts, tellies, neon haze. */
@@ -656,7 +764,7 @@ export function backdropFx(ctx, sc, env) {
   if (!env.night) return;
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
-  for (const gl of sc.glows || []) soft(ctx, gl.col, gl.x, gl.y, gl.r, gl.ry || gl.r, gl.a);
+  for (const gl of [...(sc.glows || []), ...(sc.roofGlows || [])]) soft(ctx, gl.col, gl.x, gl.y, gl.r, gl.ry || gl.r, gl.a);
   for (const bk of sc.blinkers || []) {
     if (Math.sin(env.t * 2.2 + bk.seed) > 0.1) { soft(ctx, bk.col, bk.x, bk.y, 12, 12, 0.8); ctx.fillStyle = '#ffd0d0'; ctx.fillRect(bk.x - 1, bk.y - 1, 2, 2); }
   }

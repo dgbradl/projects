@@ -32,11 +32,19 @@ test('opens a bar, survives a night, wakes up to day two', async ({ page }) => {
   });
   expect(colours).toBeGreaterThan(40);
 
-  // By default the bar is pixel art: its shell and furniture come from the sprite cache.
+  // By default everything is pixel art: the bar's shell and furniture, the
+  // street, its props, the buildings and the far skyline all come from the
+  // sprite cache.
   await expect.poll(() => page.evaluate(() => {
     const ids = [...window.__game.app.R.world.map].filter(([, e]) => e.px).map(([id]) => id);
-    return ids.includes('shell') && ids.some((id) => id.startsWith('i'));
+    const has = (re) => ids.some((id) => re.test(id));
+    return ids.includes('shell') && has(/^i\d/) && has(/^street:/) && has(/^bd\d+@d$/) && has(/^far\d:/) && has(/^p:lamp$/);
   })).toBe(true);
+  // ...and the night versions of the buildings are made ready while it is still day
+  await expect.poll(() => page.evaluate(() => {
+    const scene = String(window.__game.app.g._scene._id);   // (the title screen's block had buildings too)
+    return [...window.__game.app.R.world.map].some(([id, e]) => e.px && e.sig === scene && /^bd\d+@n$/.test(id));
+  }), { timeout: 15000 }).toBe(true);
 
   // Day: buy some stock, flip through the tabs, toggle the lighting.
   await page.click('.tabs [data-id="drinks"]');

@@ -215,7 +215,12 @@ export class Pixelator {
     // would come out as crumbs. A render can ask for text to be inked heavier,
     // by this many art pixels.
     this.ink = 0;
+    // The same goes for hairlines (wires, railings, chain-link): a render can
+    // set the thinnest a stroke may be, in the drawing's own units.
+    this.hair = 0;
     const bx = this.bx, fill = bx.fillText;
+    const lw = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(bx), 'lineWidth');
+    if (lw && lw.set) Object.defineProperty(bx, 'lineWidth', { get: () => lw.get.call(bx), set: (v) => { lw.set.call(bx, this.hair && v < this.hair ? this.hair : v); } });
     bx.fillText = (...a) => {
       fill.apply(bx, a);
       if (!this.ink) return;
@@ -239,6 +244,8 @@ export class Pixelator {
    *   opts.outline  ring it with a dark outline (default true)
    *   opts.glow     keep canvas shadows (default true)
    *   opts.ink      thicken text by this many art pixels (default 0)
+   *   opts.line     the thinnest a stroke may be, in art pixels (default 0: as drawn)
+   *   opts.ss       samples per art pixel each way (default: by density)
    *   opts.memo     an object to keep between frames of the same thing. It
    *                 remembers where the drawing was (memo.box), so the next
    *                 frame only has to look there.
@@ -247,8 +254,8 @@ export class Pixelator {
    *                 the previous render of the same thing)
    */
   render(W, H, tx, ty, density, draw, opts = {}) {
-    const { light = false, outline: ring = true, glow = true, ink = 0, memo = null, region = null } = opts;
-    const ss = samplesFor(density), bw = W * ss, bh = H * ss;
+    const { light = false, outline: ring = true, glow = true, ink = 0, line = 0, memo = null, region = null } = opts;
+    const ss = opts.ss || samplesFor(density), bw = W * ss, bh = H * ss;
     const { big, bx, small, sx } = this;
     if (big.width < bw || big.height < bh) { big.width = Math.max(big.width, bw); big.height = Math.max(big.height, bh); }
     if (small.width < W || small.height < H) { small.width = Math.max(small.width, W); small.height = Math.max(small.height, H); }
@@ -258,7 +265,13 @@ export class Pixelator {
     bx.setTransform(1, 0, 0, 1, 0, 0);
     bx.globalCompositeOperation = 'source-over';
     bx.globalAlpha = 1;
-    if (region) { bx.beginPath(); bx.rect(region[0] * ss, region[1] * ss, (region[2] - region[0] + 1) * ss, (region[3] - region[1] + 1) * ss); bx.clip(); }
+    bx.lineWidth = 1;
+    this.hair = line / density;
+    // nothing is painted outside the art (the scratch canvas may be bigger than it)
+    bx.beginPath();
+    if (region) bx.rect(region[0] * ss, region[1] * ss, (region[2] - region[0] + 1) * ss, (region[3] - region[1] + 1) * ss);
+    else bx.rect(0, 0, bw, bh);
+    bx.clip();
     bx.clearRect(0, 0, bw, bh);
     const k = density * ss;
     bx.setTransform(k, 0, 0, k, tx * ss, ty * ss);
@@ -278,7 +291,7 @@ export class Pixelator {
       bx.fillStyle = this.grad.gy; bx.fillRect(0, 0, bw, bh);
     }
     bx.restore();
-    this.glow = true; this.ink = 0;
+    this.glow = true; this.ink = 0; this.hair = 0;
 
     if (region) {
       const r = [Math.max(0, region[0]), Math.max(0, region[1]), Math.min(W - 1, region[2]), Math.min(H - 1, region[3])];
@@ -340,12 +353,14 @@ export class Pixelator {
 const WORLD_FPS = 6;
 const HARD_MS = 45;
 const INK = 0.55;   // how much heavier lettering is drawn, in art pixels
+const BUDGET_MS = 6;
 
 /**
  * Pixel-art sprites of things that stand still in the world: furniture, wall
- * decor, the floor and walls themselves. Each is painted once by the same
- * vector code as ever, pixelated, and kept; all of them sit on one grid of
- * art pixels anchored to the world, so neighbouring pieces line up.
+ * decor, the floor and walls, the street, the buildings. Each is painted once
+ * by the same vector code as ever, pixelated, and kept; all of them sit on
+ * one grid of art pixels anchored to the world, so neighbouring pieces line
+ * up.
  *
  * A painting is handed a stand-in for the frame's `env`. What it reads from
  * it is noted, and the sprite is redrawn only when one of those values
@@ -359,11 +374,17 @@ export class SpriteCache {
     this.env = null;
     this.tq = 0;
     this.spent = 0;       // ms spent painting this frame (the renderer adds its figures' time too)
-    this.budget = 6;      // ...before refreshes wait their turn
+    this.budget = BUDGET_MS;   // ...before refreshes wait their turn
+    this.forced = false;  // a refresh has already jumped the queue this frame
     this.hard = HARD_MS;  // ...before even brand-new sprites wait (the caller draws them smooth meanwhile)
     this.frame = 0;
     const used = this.used = new Set();
-    this.probe = new Proxy({}, { get: (_, k) => { used.add(k); return k === 't' ? this.tq : this.env[k]; } });
+    this.as = null;       // while painting: values that stand in for the frame's (see opts.as)
+    this.probe = new Proxy({}, { get: (_, k) => {
+      if (this.as && k in this.as) return this.as[k];
+      used.add(k);
+      return k === 't' ? this.tq : this.env[k];
+    } });
   }
 
   /** Start a frame: `env` is what paintings may read this frame. */
@@ -372,14 +393,17 @@ export class SpriteCache {
     this.tq = Math.floor(env.t * WORLD_FPS) / WORLD_FPS;
     this.spent = 0;
     this.hard = HARD_MS;
+    this.budget = BUDGET_MS;
+    this.forced = false;
     if (++this.frame % 300 === 0) for (const [id, e] of this.map) if (e.seen < this.frame - 600) this.map.delete(id);
   }
 
   /**
-   * Paint every new sprite this frame, however long it takes. For a scene
-   * nobody has seen yet: one slow frame beats watching it fill in piecemeal.
+   * Paint every new or out-of-date sprite this frame, however long it takes.
+   * For a scene nobody has seen yet, or one that has just changed all over
+   * (night falls): one slow frame beats watching it fill in piecemeal.
    */
-  rush() { this.hard = Infinity; }
+  rush() { this.hard = Infinity; this.budget = Infinity; }
 
   /** Does sprite `e` still show what its painting would paint now? */
   current(e) {
@@ -400,33 +424,59 @@ export class SpriteCache {
    *           grown, and the painting redone, if the painting reaches its edge.
    *   paint(ctx, env)
    *   opts.outline  ring the sprite with a dark outline, as figures are
-   *   opts.whole    keep the whole box, not just the painted part (needed for patch)
+   *   opts.whole    keep the whole box, not just the painted part (needed for
+   *                 patch, and for tiles of something bigger)
+   *   opts.scale    art pixels per unit, as a multiple of the world's (for
+   *                 things that are not in world units, like the far skyline)
+   *   opts.stamp    one more value the painting depends on, for what does
+   *                 not come from env: when it changes the sprite is redone
+   *                 in its turn, the old one showing meanwhile
+   *   opts.must     never answer null: paint it now if it is new
+   *   opts.as       { key: value } the painting is to see in place of the
+   *                 frame's env — to paint the night version of a thing by
+   *                 day, say. Give such versions ids of their own.
+   *   opts.line, opts.ss   as for Pixelator.render
    */
   get(id, sig, box, paint, opts = {}) {
     let e = this.map.get(id);
-    if (!e) this.map.set(id, e = { sig: null, px: 0, ver: 0, late: 0, cv: null, memo: {}, deps: [], vals: [] });
+    if (!e) this.map.set(id, e = { sig: null, px: 0, ver: 0, late: 0, cv: null, memo: {}, deps: [], vals: [], stamp: undefined });
     e.seen = this.frame;
     if (e.sig !== sig) { e.px = 0; e.sig = sig; e.box = null; }
-    const px = style.px;
+    const px = style.px * (opts.scale || 1);
     if (!e.px) {
-      if (this.spent > this.hard) return null;
-      this.paint(e, box, paint, opts);
-    } else if (e.px !== px || !this.current(e)) {
-      if (this.spent > this.budget && e.late < 6) e.late++;
-      else this.paint(e, box, paint, opts);
+      if (this.spent > this.hard && !opts.must) return null;
+      this.paint(e, box, paint, opts, px);
+    } else if (e.px !== px || e.stamp !== opts.stamp || !this.current(e)) {
+      // Over budget, a refresh waits — but not for ever, and when its
+      // patience runs out only one a frame goes ahead regardless.
+      const over = this.spent > this.budget;
+      if (over && (e.late < 6 || this.forced)) e.late++;
+      else { if (over) this.forced = true; this.paint(e, box, paint, opts, px); }
     }
     return e;
   }
 
-  paint(e, box, paint, opts) {
+  /**
+   * Is there a painted, up-to-date sprite for `id`? Asking also keeps it
+   * from being forgotten — for pieces that are out of sight for now.
+   */
+  fresh(id, sig, opts = {}) {
+    const e = this.map.get(id);
+    if (!e || e.sig !== sig || !e.px) return false;
+    e.seen = this.frame;
+    return e.px === style.px * (opts.scale || 1) && e.stamp === opts.stamp && this.current(e);
+  }
+
+  paint(e, box, paint, opts, px = style.px) {
     const t0 = performance.now();
-    const px = style.px;
     let b = e.box || box, hit = null, W, H, ax, ay;
     for (let tries = 0; tries < 4; tries++) {
       ax = Math.floor(b[0] * px); ay = Math.floor(b[1] * px);
       W = Math.ceil(b[2] * px) - ax; H = Math.ceil(b[3] * px) - ay;
       this.used.clear();
-      this.pix.render(W, H, -ax, -ay, px, (c) => paint(c, this.probe), { outline: !!opts.outline, glow: false, ink: INK, memo: opts.whole ? null : e.memo });
+      this.as = opts.as || null;
+      this.pix.render(W, H, -ax, -ay, px, (c) => paint(c, this.probe), { outline: !!opts.outline, glow: false, ink: INK, line: opts.line || 0, ss: opts.ss || 0, memo: opts.whole ? null : e.memo });
+      this.as = null;
       hit = this.pix.box;
       if (!hit || opts.whole) break;
       // painted right up to an edge: it probably wanted to go further, so make room
@@ -436,7 +486,7 @@ export class SpriteCache {
       b = [b[0] - (l ? gx : 0), b[1] - (t ? gy : 0), b[2] + (r ? gx : 0), b[3] + (d ? gy : 0)];
     }
     e.box = b;
-    if (opts.whole) hit = [0, 0, W - 1, H - 1];
+    if (opts.whole && hit) hit = [0, 0, W - 1, H - 1];
     if (hit) {
       const w = hit[2] - hit[0] + 1, h = hit[3] - hit[1] + 1;
       if (!e.cv) { e.cv = document.createElement('canvas'); e.cx = e.cv.getContext('2d'); e.cv.width = w; e.cv.height = h; }
@@ -446,7 +496,7 @@ export class SpriteCache {
       e.ax = ax + hit[0]; e.ay = ay + hit[1]; e.w = w; e.h = h;
     } else { e.w = 0; e.h = 0; }
     e.bx = ax; e.by = ay; e.bw = W; e.bh = H;
-    e.px = px; e.late = 0; e.ver++;
+    e.px = px; e.late = 0; e.ver++; e.stamp = opts.stamp;
     e.deps = [...this.used];
     e.vals = e.deps.map((k) => (k === 't' ? this.tq : this.env[k]));
     this.spent += performance.now() - t0;

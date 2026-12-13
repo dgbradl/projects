@@ -30,12 +30,13 @@ It plays on a phone too: the panel becomes a bottom sheet. The ✨ button in the
 (bloom and colour grade) off and on; the game also turns it off by itself if
 frames are running slow.
 
-**The bar is pixel art.** The cast, the furniture, the floor, the walls and
-the sign out front are all drawn as high-resolution pixel art — hard edges, a
-limited palette, one shared grid of pixels — while the lighting, shadows,
-weather and the city around the bar stay smooth. The ☰ menu cycles the art
-style: fine pixels (the default), chunkier pixels, or the original smooth
-hand-inked look. Your choice is remembered.
+**The whole block is pixel art.** The cast, the furniture, the floor and
+walls, the street and everything parked on it, the buildings, the far skyline
+and the moon are all drawn as high-resolution pixel art — hard edges, a
+limited palette, one shared grid of pixels. Light is not: the glows, shadows,
+haze, clouds, weather and smoke stay soft, and are laid over the pixels. The ☰
+menu cycles the art style: fine pixels (the default), chunkier pixels, or the
+original smooth hand-inked look. Your choice is remembered.
 
 ## How it works
 
@@ -98,7 +99,8 @@ Two dev pages are served by the dev server alongside the game:
 
 - `scene.html` — the renderer on its own. `?seed=demo&night=120&tier=2&zoom=2`
   jumps straight to a busy night; `floor`, `wall`, `cash` and `rep` work too.
-  `chars=smooth` turns the pixel art off and `px=1.5` pins its density.
+  `chars=smooth` turns the pixel art off, `grain=2` makes it chunky and
+  `px=1.5` pins its density; `weather=rain` and `special=saucer` set the sky.
   `clear=1` empties the room and `items=pool,0,3;stool,1,2` /
   `walls=tv,N,5` refill it, for looking at furniture. `anim=1` keeps it
   moving.
@@ -114,8 +116,8 @@ Two dev pages are served by the dev server alongside the game:
 | `src/game.js` | The whole simulation: day actions, the night tick, patrons, staff, brawls, money, tiers, saves. No DOM — it runs headless in the tests |
 | `src/gen.js`, `src/defs.js`, `src/events.js` | Procedural generation and the data it draws on: names, layouts, looks, drinks, furniture, archetypes, events |
 | `src/grid.js`, `src/rng.js` | Floor grid, placement rules and pathfinding; the seeded random number generator |
-| `src/render.js` | The frame: cached city and ground layers, depth-sorted scene, shadows, night lightmap, glows, bloom, weather and colour grade |
+| `src/render.js` | The frame: cached city and ground layers, depth-sorted scene, shadows, night lightmap, glows, bloom, weather and colour grade. In pixel mode it also decides how the block is cut into sprites: a building each, the street as a mosaic of tiles, the skyline as parallax strips |
 | `src/city.js`, `src/street.js`, `src/shell.js`, `src/items.js`, `src/tex.js` | Drawing the skyline and buildings, the street and its props, the bar's walls and floor, the furniture, and procedural textures |
 | `src/charkit.js`, `src/people.js`, `src/critters.js`, `src/chars.js` | Characters: a small rig (two-bone IK limbs, shading, faces, glassware), the humans and their outfits, and everyone else |
-| `src/pixel.js` | The pixel-art pass: a drawing is resampled onto a coarse grid (each art pixel takes the colour most of it is covered by) and snapped to a small palette; figures also get an outline. Furniture, walls and floor are kept as sprites on one world-wide pixel grid, each repainted only when something it actually read (the clock, night, the music) changes. Still no image files — the same code-drawn art, re-rasterised |
+| `src/pixel.js` | The pixel-art pass: a drawing is resampled onto a coarse grid (each art pixel takes the colour most of it is covered by) and snapped to a small palette; figures also get an outline. Everything that stands still — furniture, walls, floor, street, buildings — is kept as sprites on one world-wide pixel grid, each repainted only when something it actually read (the clock, night, the music) changes. The city keeps a day and a night version of each piece and paints the one not on show in spare frames, so nightfall does not stall. Still no image files — the same code-drawn art, re-rasterised |
 | `src/ui.js`, `src/main.js`, `src/audio.js` | DOM panels and modals, the game loop and input, synthesised sound |

@@ -245,6 +245,92 @@ describe('world sprites', () => {
     expect(cache.get('door', 'a', BOX, () => {})).toBe(null);
   });
 
+  it('repaints in its turn when its stamp changes (state that does not come from env)', () => {
+    const { cache, frame } = setup({ t: 0 });
+    let n = 0;
+    const paint = () => { n++; };
+    frame(); cache.get('meter', 'a', BOX, paint, { stamp: false });
+    frame(); cache.get('meter', 'a', BOX, paint, { stamp: false });
+    expect(n).toBe(1);
+    frame(); cache.get('meter', 'a', BOX, paint, { stamp: true });
+    frame(); cache.get('meter', 'a', BOX, paint, { stamp: true });
+    expect(n).toBe(2);
+  });
+
+  it('paints a new sprite however late the frame is, if it must', () => {
+    const { cache, frame } = setup({ t: 0 });
+    let n = 0;
+    frame(); cache.spent = cache.hard + 1;
+    expect(cache.get('road', 'a', BOX, () => { n++; }, { must: true })).not.toBe(null);
+    expect(n).toBe(1);
+  });
+
+  it('draws at a density of its own when given a scale', () => {
+    const seen = [];
+    const cache = new SpriteCache({ box: null, small: null, render(W, H, tx, ty, density, draw) { seen.push(density); draw({}); } });
+    style.px = 1.5;
+    cache.begin({ t: 0 }); cache.get('tower', 'a', BOX, () => {}, { scale: 0.5 });
+    cache.begin({ t: 0 }); cache.get('tower', 'a', BOX, () => {}, { scale: 0.5 });
+    expect(seen).toEqual([0.75]);
+    style.px = 3;
+    cache.begin({ t: 0 }); cache.get('tower', 'a', BOX, () => {}, { scale: 0.5 });
+    expect(seen).toEqual([0.75, 1.5]);
+  });
+
+  it('can paint a thing as it would look under other conditions, and keeps that version apart', () => {
+    const { cache, frame } = setup({ t: 0, night: false, weather: 'clear' });
+    const saw = [];
+    const paint = (c, env) => { saw.push(`${env.night}/${env.weather}`); };
+    frame(); cache.get('shop@n', 'a', BOX, paint, { as: { night: true } });
+    expect(saw).toEqual(['true/clear']);
+    // night falling for real changes nothing for it: it never depended on the frame's night
+    frame({ night: true }); cache.get('shop@n', 'a', BOX, paint, { as: { night: true } });
+    expect(saw.length).toBe(1);
+    // ...but what it read from the frame itself still counts
+    frame({ weather: 'rain' }); cache.get('shop@n', 'a', BOX, paint, { as: { night: true } });
+    expect(saw).toEqual(['true/clear', 'true/rain']);
+  });
+
+  it('says whether a sprite is ready without painting it', () => {
+    const { cache, frame } = setup({ t: 0, night: false });
+    let n = 0;
+    const paint = (c, env) => { n++; return env.night; };
+    frame();
+    expect(cache.fresh('roof', 'a')).toBe(false);
+    expect(n).toBe(0);
+    cache.get('roof', 'a', BOX, paint);
+    expect(cache.fresh('roof', 'a')).toBe(true);
+    expect(cache.fresh('roof', 'b')).toBe(false);
+    frame({ night: true });
+    expect(cache.fresh('roof', 'a')).toBe(false);
+    expect(n).toBe(1);
+  });
+
+  it('keeps a sprite that is only asked after from being forgotten', () => {
+    const { cache, frame } = setup({ t: 0 });
+    frame(); cache.get('spare', 'a', BOX, () => {});
+    for (let i = 0; i < 1300; i++) { frame(); cache.fresh('spare', 'a'); }
+    expect(cache.map.has('spare')).toBe(true);
+  });
+
+  it('lets only one overdue refresh through in a frame that is over budget', () => {
+    const { cache, frame } = setup({ t: 0, night: false });
+    let n = 0;
+    const paint = (c, env) => { n++; return env.night; };
+    const ids = ['a', 'b', 'c', 'd'];
+    frame(); for (const id of ids) cache.get(id, 's', BOX, paint);
+    expect(n).toBe(4);
+    const per = [];
+    for (let i = 0; i < 12; i++) {
+      frame({ night: true });
+      const before = n;
+      for (const id of ids) { cache.spent = cache.budget + 1; cache.get(id, 's', BOX, paint); }
+      per.push(n - before);
+    }
+    expect(Math.max(...per)).toBe(1);
+    expect(n).toBe(8);
+  });
+
   it('forgets sprites that have not been drawn for a long while', () => {
     const { cache, frame } = setup({ t: 0 });
     frame(); cache.get('sold', 'a', BOX, () => {}); cache.get('kept', 'a', BOX, () => {});

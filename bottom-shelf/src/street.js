@@ -1,7 +1,9 @@
 // Street level: the sidewalk and road out front, the alley and vacant lot
 // beside the bar, and the props that live out there (lamp, cars, the tree
 // with a bag in it). The ground is static and gets cached by the renderer;
-// props are depth-sorted with the people walking past.
+// props are depth-sorted with the people walking past. In pixel mode the
+// renderer bakes both into sprites, so a prop's painter reads only the env it
+// is handed and leaves smoke and steam to a separate, soft pass.
 
 import { P, box, cyl, ell, poly, shade, onFaceX, onFaceY, onGround } from './iso.js';
 import { hash2 } from './rng.js';
@@ -38,7 +40,7 @@ function castBox(c, env, x, y, w, d, hgt) {
 export function drawStreet(ctx, sc, g, env) {
   const { w, h } = sc;
   const { x0, x1 } = sc.slab;
-  const wet = env.weather === 'rain' || env.weather === 'storm';
+  const wet = env.wet;
   const roadY = h + 2.16, roadD = ROAD - 2.16 - 0.5;
   onGround(ctx, (c) => {
     // alley + vacant lot beside the bar
@@ -255,9 +257,20 @@ export function drawStreet(ctx, sc, g, env) {
   });
 }
 
-/** Animated odds and ends on the ground: rain rings, the dumpster's tenant. */
-export function streetFx(ctx, sc, g, env) {
-  const { w, h } = sc;
+/** Is whoever lives in the dumpster looking out right now? */
+export function eyesOpen(env) { return env.night && Math.sin(env.t * 0.8) > -0.3; }
+
+/** Where those eyes are (world units), and the eyes themselves. */
+export function eyesBox(sc) { const [ex, ey] = P(sc.w + 1.05, 0.5, 27.5); return [ex - 9, ey - 3, ex + 9, ey + 5]; }
+export function drawEyes(ctx, sc) {
+  const [ex, ey] = P(sc.w + 1.05, 0.5, 27.5);
+  ctx.fillStyle = '#0a0a10'; ctx.fillRect(ex - 7, ey - 0.6, 14, 3.6);
+  ctx.fillStyle = '#ffe36a'; ctx.fillRect(ex - 4, ey, 2.2, 2.2); ctx.fillRect(ex + 2, ey, 2.2, 2.2); // somebody lives in there
+}
+
+/** Animated odds and ends on the ground: rain rings, the dumpster's tenant (unless the caller draws the eyes). */
+export function streetFx(ctx, sc, g, env, eyes = true) {
+  const { h } = sc;
   const { x0, x1 } = sc.slab;
   if (env.weather === 'rain' || env.weather === 'storm') {
     for (let k = 0; k < 14; k++) {
@@ -266,11 +279,7 @@ export function streetFx(ctx, sc, g, env) {
       ell(ctx, px, py, 0, 0.05 + ring * 0.24, null, `rgba(214,228,255,${0.4 * (1 - ring)})`, 0.8);
     }
   }
-  if (env.night && Math.sin(env.t * 0.8) > -0.3) {
-    const [ex, ey] = P(w + 1.05, 0.5, 27.5);
-    ctx.fillStyle = '#0a0a10'; ctx.fillRect(ex - 7, ey - 0.6, 14, 3.6);
-    ctx.fillStyle = '#ffe36a'; ctx.fillRect(ex - 4, ey, 2.2, 2.2); ctx.fillRect(ex + 2, ey, 2.2, 2.2); // somebody lives in there
-  }
+  if (eyes && eyesOpen(env)) drawEyes(ctx, sc);
 }
 
 // ───────────────────────── props ─────────────────────────
@@ -337,7 +346,7 @@ function carLights(ctx, x, y, dirX) {
   }
 }
 
-function drawLamp(ctx, sc, env) {
+function drawLamp(ctx, sc, on) {
   const x = sc.lampX, y = sc.h + 1.72;
   const [sx, sy] = P(x, y);
   cyl(ctx, x, y, 0, 0.1, 3, '#353a44');
@@ -350,7 +359,6 @@ function drawLamp(ctx, sc, env) {
   ctx.beginPath(); ctx.moveTo(sx, sy - 103); ctx.quadraticCurveTo(sx - 2, sy - 115, sx - 19, sy - 111); ctx.stroke();
   ctx.strokeStyle = 'rgba(255,255,255,0.2)'; ctx.lineWidth = 0.8;
   ctx.beginPath(); ctx.moveTo(sx - 1, sy - 104); ctx.quadraticCurveTo(sx - 3, sy - 116, sx - 19, sy - 112); ctx.stroke();
-  const on = env.night && !(Math.sin(env.t * 0.37 + 2) > 0.985);
   ctx.fillStyle = '#23262e'; ctx.beginPath(); ctx.ellipse(sx - 20, sy - 110, 9, 4, -0.18, Math.PI, 0); ctx.fill();
   ctx.fillStyle = on ? '#fff6d8' : '#9a9a8c';
   ctx.beginPath(); ctx.ellipse(sx - 20, sy - 109.4, 7.4, 3, -0.18, 0, Math.PI); ctx.fill();
@@ -390,9 +398,8 @@ function drawTree(ctx, sc, env) {
   ctx.beginPath(); ctx.moveTo(bx, by); ctx.quadraticCurveTo(bx + 9, by - 4 + fl, bx + 13, by + 5 + fl); ctx.quadraticCurveTo(bx + 6, by + 9, bx + 2, by + 6 - fl * 0.4); ctx.closePath(); ctx.fill();
 }
 
-function drawPigeon(ctx, x, y, t, seed) {
+function drawPigeon(ctx, x, y, peck, seed) {
   const [sx, sy] = P(x, y);
-  const peck = Math.sin(t * 3 + seed * 5) > 0.55 ? 3 : 0;
   const flip = hash2(seed, 2, 9) > 0.5 ? -1 : 1;
   ctx.save(); ctx.translate(sx, sy); ctx.scale(flip, 1);
   ctx.strokeStyle = '#c9743a'; ctx.lineWidth = 0.9; ctx.beginPath(); ctx.moveTo(-1, -1); ctx.lineTo(-1, -4); ctx.moveTo(1.5, -1); ctx.lineTo(1.5, -4); ctx.stroke();
@@ -408,17 +415,32 @@ function drawPigeon(ctx, x, y, t, seed) {
 }
 
 /**
- * Depth-sorted things that live on the street.
- * Returns [{ k, f(ctx), sh(ctx)?, glow(ctx)?, car? }].
+ * Depth-sorted things that live on the street. Each is
+ *
+ *   k            depth
+ *   f(ctx, env)  paints the solid thing. It reads only the env it is handed,
+ *                so the renderer can keep it as a sprite (id, sig, stamp, box
+ *                say which sprite, what else it depends on and how much room
+ *                it needs) and redraw it when what it read has changed.
+ *   fx(ctx)      paints what stays soft: smoke, steam
+ *   sh, glow     its shadow, its additive light
+ *   alpha, dx, dy  f paints it at a fixed spot; it is shown this opaque and
+ *                shifted this far (world units) — the passing car
  */
 export function streetProps(sc, g, env) {
   const { h, doorX } = sc;
   const { x0, x1 } = sc.slab;
   const out = [];
   const N = env.night;
-  out.push({ k: sc.lampX + h + 1.72, f: (ctx) => drawLamp(ctx, sc, env), sh: (c) => castShadow(c, env, sc.lampX, h + 1.72, 0.08, 104) });
+  const at = (x, y, l, t, r, b) => { const [sx, sy] = P(x, y); return [sx - l, sy - t, sx + r, sy + b]; };
+  const lampOn = N && !(Math.sin(env.t * 0.37 + 2) > 0.985);
   out.push({
-    k: sc.hydrantX + h + 1.6, sh: (c) => castShadow(c, env, sc.hydrantX, h + 1.6, 0.13, 14),
+    k: sc.lampX + h + 1.72, id: 'lamp', sig: `${sc.lampX}`, stamp: lampOn, box: at(sc.lampX, h + 1.72, 34, 120, 8, 6),
+    f: (ctx) => drawLamp(ctx, sc, lampOn), sh: (c) => castShadow(c, env, sc.lampX, h + 1.72, 0.08, 104),
+  });
+  out.push({
+    k: sc.hydrantX + h + 1.6, id: 'hydrant', sig: `${sc.hydrantX}`, box: at(sc.hydrantX, h + 1.6, 12, 20, 12, 8),
+    sh: (c) => castShadow(c, env, sc.hydrantX, h + 1.6, 0.13, 14),
     f: (ctx) => {
       const x = sc.hydrantX, y = h + 1.6;
       cyl(ctx, x, y, 0, 0.12, 1.6, '#a8322a');
@@ -432,12 +454,13 @@ export function streetProps(sc, g, env) {
     },
   });
   out.push({
-    k: doorX + 0.99 + h + 0.6,
-    f: (ctx) => {
+    k: doorX + 0.99 + h + 0.6, id: 'door', sig: `${doorX}`, box: at(doorX + 1, h + 0.57, 20, 64, 20, 14),
+    f: (ctx, e) => {
+      const n = e.night;
       box(ctx, doorX + 0.98, h + 0.18, 0, 0.07, 0.78, 58, '#6a4630');
       onFaceX(ctx, doorX + 1.05, h + 0.96, (c) => {
-        c.fillStyle = N ? '#ffd9a0' : 'rgba(176,206,224,0.75)'; c.fillRect(5, -52, 15, 20);
-        if (!N) { c.fillStyle = 'rgba(255,255,255,0.35)'; c.beginPath(); c.moveTo(6, -33); c.lineTo(13, -52); c.lineTo(16, -52); c.lineTo(9, -33); c.fill(); }
+        c.fillStyle = n ? '#ffd9a0' : 'rgba(176,206,224,0.75)'; c.fillRect(5, -52, 15, 20);
+        if (!n) { c.fillStyle = 'rgba(255,255,255,0.35)'; c.beginPath(); c.moveTo(6, -33); c.lineTo(13, -52); c.lineTo(16, -52); c.lineTo(9, -33); c.fill(); }
         c.strokeStyle = '#2a1a10'; c.lineWidth = 1; c.strokeRect(5, -52, 15, 20); c.strokeRect(5, -27, 15, 22);
         c.fillStyle = 'rgba(0,0,0,0.18)'; c.fillRect(6.5, -25.5, 12, 19);
         c.fillStyle = '#e0bc50'; c.fillRect(2, -31, 2.4, 6);
@@ -447,7 +470,8 @@ export function streetProps(sc, g, env) {
   });
   const nx = doorX + 1.9 < sc.w ? doorX + 1.9 : doorX - 1.4;
   out.push({
-    k: nx + h + 0.3, sh: (c) => castBox(c, env, nx, h + 0.22, 0.42, 0.36, 24),
+    k: nx + h + 0.3, id: 'news', sig: `${nx}`, box: at(nx, h + 0.22, 16, 30, 18, 18),
+    sh: (c) => castBox(c, env, nx, h + 0.22, 0.42, 0.36, 24),
     f: (ctx) => {
       for (const [lx, ly] of [[nx + 0.04, h + 0.56], [nx + 0.38, h + 0.56], [nx + 0.38, h + 0.24]]) { const [sx, sy] = P(lx, ly); ctx.fillStyle = '#1c2a44'; ctx.fillRect(sx - 1, sy - 5, 2, 5); }
       box(ctx, nx, h + 0.22, 4, 0.42, 0.36, 20, '#2f66ac');
@@ -461,12 +485,18 @@ export function streetProps(sc, g, env) {
   });
   const taxi = sc.car.col === '#c99a34';
   out.push({
-    k: sc.car.x + 1.2 + h + 2.9, sh: (c) => castBox(c, env, sc.car.x, h + 2.32, 2.3, 1, 16),
-    f: (ctx) => drawCar(ctx, sc.car.x, h + 2.32, sc.car.col, env, 1, taxi),
+    k: sc.car.x + 1.2 + h + 2.9, id: 'parked', sig: `${sc.car.x}|${sc.car.col}`, box: at(sc.car.x, h + 2.32, 40, 30, 84, 60),
+    sh: (c) => castBox(c, env, sc.car.x, h + 2.32, 2.3, 1, 16),
+    f: (ctx, e) => drawCar(ctx, sc.car.x, h + 2.32, sc.car.col, e, 1, taxi),
   });
-  out.push({ k: sc.tree.x + sc.tree.y, f: (ctx) => drawTree(ctx, sc, env), sh: (c) => { castShadow(c, env, sc.tree.x, sc.tree.y, 0.1, 50); if (!N) onGround(c, (q) => { q.beginPath(); q.ellipse((sc.tree.x + 2.5) * U, (sc.tree.y - 0.66) * U, 38, 22, -0.2, 0, TAU); q.fill(); }); } });
   out.push({
-    k: sc.bin.x + sc.bin.y, sh: (c) => castShadow(c, env, sc.bin.x, sc.bin.y, 0.2, 22),
+    k: sc.tree.x + sc.tree.y, id: 'tree', sig: `${sc.tree.x}|${sc.tree.seed}`, box: at(sc.tree.x, sc.tree.y, 46, 118, 50, 6),
+    f: (ctx, e) => drawTree(ctx, sc, e),
+    sh: (c) => { castShadow(c, env, sc.tree.x, sc.tree.y, 0.1, 50); if (!N) onGround(c, (q) => { q.beginPath(); q.ellipse((sc.tree.x + 2.5) * U, (sc.tree.y - 0.66) * U, 38, 22, -0.2, 0, TAU); q.fill(); }); },
+  });
+  out.push({
+    k: sc.bin.x + sc.bin.y, id: 'bin', sig: `${sc.bin.x}`, box: at(sc.bin.x, sc.bin.y, 12, 30, 24, 12),
+    sh: (c) => castShadow(c, env, sc.bin.x, sc.bin.y, 0.2, 22),
     f: (ctx) => {
       const { x, y } = sc.bin;
       cyl(ctx, x, y, 0, 0.19, 19, '#3f6a55');
@@ -482,43 +512,48 @@ export function streetProps(sc, g, env) {
       ctx.fillStyle = '#b89a6a'; poly(ctx, [[gx - 6, gy], [gx + 4, gy + 3], [gx + 8, gy], [gx - 2, gy - 3]], '#b89a6a');
     },
   });
+  const blink = Math.sin(env.t * 2.4) > 0;
   out.push({
-    k: sc.meter.x + sc.meter.y, sh: (c) => castShadow(c, env, sc.meter.x, sc.meter.y, 0.05, 34),
+    k: sc.meter.x + sc.meter.y, id: 'meter', sig: `${sc.meter.x}`, stamp: blink, box: at(sc.meter.x, sc.meter.y, 7, 40, 7, 3),
+    sh: (c) => castShadow(c, env, sc.meter.x, sc.meter.y, 0.05, 34),
     f: (ctx) => {
       const [sx, sy] = P(sc.meter.x, sc.meter.y);
       ctx.fillStyle = '#4a4e58'; ctx.fillRect(sx - 1.1, sy - 28, 2.2, 28);
       ctx.fillStyle = 'rgba(255,255,255,0.2)'; ctx.fillRect(sx - 1.1, sy - 28, 0.8, 28);
       ctx.fillStyle = '#2c3038'; ctx.beginPath(); ctx.ellipse(sx, sy - 31, 3.6, 4.6, 0, 0, TAU); ctx.fill();
-      ctx.fillStyle = Math.sin(env.t * 2.4) > 0 ? '#ff5040' : '#7a2a24'; ctx.fillRect(sx - 2.2, sy - 33.4, 4.4, 2.6);
+      ctx.fillStyle = blink ? '#ff5040' : '#7a2a24'; ctx.fillRect(sx - 2.2, sy - 33.4, 4.4, 2.6);
     },
   });
   // the lot's oil-drum fire
   out.push({
-    k: sc.barrel.x + sc.barrel.y, sh: (c) => castShadow(c, env, sc.barrel.x, sc.barrel.y, 0.22, 22),
-    f: (ctx) => {
+    k: sc.barrel.x + sc.barrel.y, id: 'barrel', sig: `${sc.barrel.x}`, box: at(sc.barrel.x, sc.barrel.y, 14, 72, 14, 8),
+    sh: (c) => castShadow(c, env, sc.barrel.x, sc.barrel.y, 0.22, 22),
+    f: (ctx, e) => {
       const { x, y } = sc.barrel;
       cyl(ctx, x, y, 0, 0.2, 21, '#6a4a3a');
       const [sx, sy] = P(x, y, 21);
       ctx.strokeStyle = 'rgba(20,10,6,0.45)'; ctx.lineWidth = 1;
       for (const dz of [7, 14]) { ctx.beginPath(); ctx.ellipse(sx, sy + dz, 9.05, 4.5, 0, 0, Math.PI); ctx.stroke(); }
       ctx.fillStyle = '#17120f'; ctx.beginPath(); ctx.ellipse(sx, sy, 7.4, 3.7, 0, 0, TAU); ctx.fill();
-      if (N) {
-        for (let k = 0; k < 5; k++) {
-          const ph = env.t * (5 + k) + k * 1.7, fh = 9 + Math.sin(ph) * 3 + (k === 2 ? 5 : 0), fx = sx + (k - 2) * 2.6 + Math.sin(ph * 0.7) * 1.2;
-          ctx.fillStyle = k % 2 ? '#ff8a2a' : '#ffc23a';
-          ctx.beginPath(); ctx.moveTo(fx - 2.8, sy + 0.5); ctx.quadraticCurveTo(fx - 2.4, sy - fh * 0.5, fx, sy - fh); ctx.quadraticCurveTo(fx + 2.4, sy - fh * 0.5, fx + 2.8, sy + 0.5); ctx.fill();
-        }
-        ctx.fillStyle = '#fff2b0'; ctx.beginPath(); ctx.ellipse(sx, sy - 1.5, 3.4, 2.6, 0, 0, TAU); ctx.fill();
-        for (let k = 0; k < 4; k++) { const u = (env.t * 0.6 + k * 0.27) % 1; ctx.fillStyle = `rgba(255,190,90,${1 - u})`; ctx.fillRect(sx + Math.sin(k * 9 + u * 5) * 7, sy - 10 - u * 34, 1.2, 1.2); }
-      } else {
-        for (let k = 0; k < 3; k++) { const u = (env.t * 0.16 + k / 3) % 1; soft(ctx, '#d8d8d8', sx + Math.sin(u * 4 + k) * 5, sy - 6 - u * 40, 5 + u * 9, 5 + u * 9, 0.2 * (1 - u)); }
+      if (!e.night) return;
+      const t = e.t;
+      for (let k = 0; k < 5; k++) {
+        const ph = t * (5 + k) + k * 1.7, fh = 9 + Math.sin(ph) * 3 + (k === 2 ? 5 : 0), fx = sx + (k - 2) * 2.6 + Math.sin(ph * 0.7) * 1.2;
+        ctx.fillStyle = k % 2 ? '#ff8a2a' : '#ffc23a';
+        ctx.beginPath(); ctx.moveTo(fx - 2.8, sy + 0.5); ctx.quadraticCurveTo(fx - 2.4, sy - fh * 0.5, fx, sy - fh); ctx.quadraticCurveTo(fx + 2.4, sy - fh * 0.5, fx + 2.8, sy + 0.5); ctx.fill();
       }
+      ctx.fillStyle = '#fff2b0'; ctx.beginPath(); ctx.ellipse(sx, sy - 1.5, 3.4, 2.6, 0, 0, TAU); ctx.fill();
+      for (let k = 0; k < 4; k++) { const u = (t * 0.6 + k * 0.27) % 1; ctx.fillStyle = `rgba(255,190,90,${1 - u})`; ctx.fillRect(sx + Math.sin(k * 9 + u * 5) * 7, sy - 10 - u * 34, 1.2, 1.2); }
+    },
+    fx: N ? null : (ctx) => {
+      const [sx, sy] = P(sc.barrel.x, sc.barrel.y, 21);
+      for (let k = 0; k < 3; k++) { const u = (env.t * 0.16 + k / 3) % 1; soft(ctx, '#d8d8d8', sx + Math.sin(u * 4 + k) * 5, sy - 6 - u * 40, 5 + u * 9, 5 + u * 9, 0.2 * (1 - u)); }
     },
   });
   // steam off the manhole
   out.push({
     k: sc.manhole.x + sc.manhole.y + 0.4,
-    f: (ctx) => {
+    fx: (ctx) => {
       const [sx, sy] = P(sc.manhole.x, sc.manhole.y);
       for (let k = 0; k < 5; k++) {
         const u = (env.t * 0.13 + k / 5) % 1;
@@ -535,21 +570,38 @@ export function streetProps(sc, g, env) {
     const cx = dir > 0 ? x0 + 0.1 + u * span : x1 - 2.4 - u * span;
     const ci = Math.floor(hash2(lap, 2, sc.seed) * 5);
     const col = ['#e0b83a', '#d9d9de', '#3a5f96', '#9a3f3a', '#2f2f38'][ci];
-    const edge = Math.min(u, 1 - u) * 10;
+    const a = Math.min(1, Math.min(u, 1 - u) * 10);
     out.push({
-      k: cx + 1.2 + h + 5, sh: (c) => castBox(c, env, cx, h + 4.5, 2.3, 1, 16),
-      f: (ctx) => { ctx.globalAlpha = Math.min(1, edge); drawCar(ctx, cx, h + 4.5, col, env, dir, ci === 0); ctx.globalAlpha = 1; },
-      glow: (ctx) => { ctx.globalAlpha = Math.min(1, edge); carLights(ctx, cx, h + 4.5, dir); ctx.globalAlpha = 1; },
-      car: { x: cx + (dir > 0 ? 2.3 : 0), y: h + 5, dir, a: Math.min(1, edge) },
+      k: cx + 1.2 + h + 5, id: 'car', sig: `${ci}|${dir}|${h}`, box: at(0, h + 4.5, 40, 30, 84, 60), alpha: a, dx: cx * 32, dy: cx * 16,
+      sh: (c) => castBox(c, env, cx, h + 4.5, 2.3, 1, 16),
+      f: (ctx, e) => drawCar(ctx, 0, h + 4.5, col, e, dir, ci === 0),
+      glow: (ctx) => { ctx.globalAlpha = a; carLights(ctx, cx, h + 4.5, dir); ctx.globalAlpha = 1; },
+      car: { x: cx + (dir > 0 ? 2.3 : 0), y: h + 5, dir, a },
     });
   }
   if (!N) {
     for (let k = 0; k < 3; k++) {
       const px = doorX - 3 + k * 2.7 + hash2(k, 5, sc.seed) * 1.2, py = h + 0.5 + hash2(k, 6, sc.seed) * 1.2;
-      out.push({ k: px + py, f: (ctx) => drawPigeon(ctx, px, py, env.t, k + 1), sh: (c) => castShadow(c, env, px, py, 0.13, 8) });
+      const peck = Math.sin(env.t * 3 + (k + 1) * 5) > 0.55 ? 3 : 0;
+      out.push({
+        k: px + py, id: `pigeon${k}`, sig: `${px}|${py}`, stamp: peck, box: at(px, py, 13, 17, 13, 4), outline: true,
+        f: (ctx) => drawPigeon(ctx, px, py, peck, k + 1), sh: (c) => castShadow(c, env, px, py, 0.13, 8),
+      });
     }
   }
   return out;
+}
+
+/** Draw one of those the plain way (`solid` false: just its smoke, the caller has drawn the rest). */
+export function drawProp(ctx, o, env, solid = true) {
+  if (solid && o.f) {
+    if (o.dx || o.dy || o.alpha < 1) {
+      ctx.save(); ctx.translate(o.dx || 0, o.dy || 0); ctx.globalAlpha *= o.alpha ?? 1;
+      o.f(ctx, env);
+      ctx.restore();
+    } else o.f(ctx, env);
+  }
+  if (o.fx) o.fx(ctx, env);
 }
 
 /** Things on the ground layer that also cast daytime shadows. */
