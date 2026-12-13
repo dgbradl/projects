@@ -319,12 +319,17 @@ export function drawBackWalls(ctx, g, sc) {
 
 /** Everything hanging on the back walls, plus the things that move along them. */
 export function drawWallStuff(ctx, g, sc, env) {
-  const { w } = g.room;
   for (const wi of g.wallItems) {
     const def = ITEMS[wi.type];
     if (wi.wall === 'N') onFaceY(ctx, wi.pos + 0.5, 0, (c) => drawWallItem(c, def, wi, env));
     else onFaceX(ctx, 0, wi.pos + 0.5, (c) => drawWallItem(c, def, wi, env));
   }
+  drawWallPests(ctx, g, sc, env);
+}
+
+/** What moves along the back walls: a bad smell, and whoever is causing it. */
+export function drawWallPests(ctx, g, sc, env) {
+  const { w } = g.room;
   if (g.problems.smell) {
     ctx.lineCap = 'round';
     for (let k = 0; k < 3; k++) {

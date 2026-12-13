@@ -184,88 +184,307 @@ export function outline(px, W, H, scratch) {
 // ───────────── canvas plumbing ─────────────
 
 /**
- * Draws figures as pixel art. One of these owns the scratch canvases, so make
- * one and keep it.
+ * Draws things as pixel art. One of these owns the scratch canvases, which
+ * only ever grow, so make one and keep it.
  */
+/**
+ * Make a canvas context drop its soft glows (canvas shadows) while `when()`
+ * says so: a blurred halo turns to mush once it is cut into pixels.
+ */
+export function muteGlow(ctx, when = () => true) {
+  const d = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(ctx), 'shadowBlur');
+  if (d && d.set) Object.defineProperty(ctx, 'shadowBlur', { get: () => d.get.call(ctx), set: (v) => { d.set.call(ctx, when() ? 0 : v); } });
+}
+
 export class Pixelator {
   constructor() {
     this.big = document.createElement('canvas');
     this.bx = this.big.getContext('2d', { willReadFrequently: true });
     this.small = document.createElement('canvas');
-    this.sx = this.small.getContext('2d');
+    this.sx = this.small.getContext('2d', { willReadFrequently: true });
     this.buf = null;
     this.scratch = null;
     this.grad = null;
+    this.W = 0; this.H = 0;   // size of the last render, in art pixels
+    this.box = null;          // what it filled: [x0, y0, x1, y1], or null
+    // A render can ask for soft glows to be dropped; the scene's own lighting
+    // does the glowing.
+    this.glow = true;
+    muteGlow(this.bx, () => !this.glow);
+    // Lettering on signs is drawn with strokes thinner than an art pixel, and
+    // would come out as crumbs. A render can ask for text to be inked heavier,
+    // by this many art pixels.
+    this.ink = 0;
+    const bx = this.bx, fill = bx.fillText;
+    bx.fillText = (...a) => {
+      fill.apply(bx, a);
+      if (!this.ink) return;
+      const m = bx.getTransform(), s = Math.sqrt(Math.abs(m.a * m.d - m.b * m.c)) || 1;
+      bx.save();
+      bx.strokeStyle = bx.fillStyle; bx.lineJoin = 'round'; bx.lineWidth = (this.ink * this.ss) / s;
+      bx.strokeText(...a);
+      bx.restore();
+    };
   }
 
   /**
-   * Draw one figure and return a W×H canvas holding it as pixel art (valid
-   * until the next call).
+   * Draw something and return a canvas whose top-left W×H pixels hold it as
+   * pixel art (valid until the next call; this.box says what was filled).
    *
-   *   wUnits, hUnits  size of the box, in the drawing's own units
-   *   ox, oy          where the drawing's origin sits in that box
-   *   density         art pixels per unit
-   *   draw(ctx)       paints the figure
-   *   light           shade the whole figure from the upper left
-   *   memo            an object to keep between frames of the same figure.
-   *                   It remembers where the figure was (memo.box, in art
-   *                   pixels, null if nothing was drawn), so the next frame
-   *                   only has to look there.
+   *   W, H        size of the art, in art pixels
+   *   tx, ty      where the drawing's origin sits in it, in art pixels
+   *   density     art pixels per unit of the drawing
+   *   draw(ctx)   paints it
+   *   opts.light    shade the whole thing from the upper left (figures)
+   *   opts.outline  ring it with a dark outline (default true)
+   *   opts.glow     keep canvas shadows (default true)
+   *   opts.ink      thicken text by this many art pixels (default 0)
+   *   opts.memo     an object to keep between frames of the same thing. It
+   *                 remembers where the drawing was (memo.box), so the next
+   *                 frame only has to look there.
+   *   opts.region   [x0, y0, x1, y1] in art pixels: redo just this part and
+   *                 leave the rest of the canvas alone (it must still hold
+   *                 the previous render of the same thing)
    */
-  render(wUnits, hUnits, ox, oy, density, draw, light = false, memo = null) {
-    const W = Math.ceil(wUnits * density - 1e-6), H = Math.ceil(hUnits * density - 1e-6);
+  render(W, H, tx, ty, density, draw, opts = {}) {
+    const { light = false, outline: ring = true, glow = true, ink = 0, memo = null, region = null } = opts;
     const ss = samplesFor(density), bw = W * ss, bh = H * ss;
     const { big, bx, small, sx } = this;
-    if (big.width !== bw || big.height !== bh) { big.width = bw; big.height = bh; this.grad = null; }
+    if (big.width < bw || big.height < bh) { big.width = Math.max(big.width, bw); big.height = Math.max(big.height, bh); }
+    if (small.width < W || small.height < H) { small.width = Math.max(small.width, W); small.height = Math.max(small.height, H); }
+    if (!this.buf || this.buf.length < W * H) { this.buf = new Uint32Array(W * H); this.scratch = new Uint32Array(W * H); }
+    this.W = W; this.H = H; this.ss = ss; this.ring = ring; this.glow = glow; this.ink = ink;
+    bx.save();
     bx.setTransform(1, 0, 0, 1, 0, 0);
     bx.globalCompositeOperation = 'source-over';
+    bx.globalAlpha = 1;
+    if (region) { bx.beginPath(); bx.rect(region[0] * ss, region[1] * ss, (region[2] - region[0] + 1) * ss, (region[3] - region[1] + 1) * ss); bx.clip(); }
     bx.clearRect(0, 0, bw, bh);
     const k = density * ss;
-    bx.setTransform(k, 0, 0, k, ox * k, oy * k);
+    bx.setTransform(k, 0, 0, k, tx * ss, ty * ss);
     draw(bx);
     bx.setTransform(1, 0, 0, 1, 0, 0);
     if (light) {
       // warm from the upper left, cool shade to the right and at the feet
-      if (!this.grad) {
+      if (!this.grad || this.grad.bw !== bw || this.grad.bh !== bh) {
         const gx = bx.createLinearGradient(bw * 0.26, 0, bw * 0.74, 0);
         gx.addColorStop(0, 'rgba(255,240,214,0.16)'); gx.addColorStop(0.46, 'rgba(255,240,214,0)'); gx.addColorStop(0.56, 'rgba(14,10,48,0)'); gx.addColorStop(1, 'rgba(14,10,48,0.3)');
         const gy = bx.createLinearGradient(0, bh * 0.5, 0, bh * 0.92);
         gy.addColorStop(0, 'rgba(14,10,48,0)'); gy.addColorStop(1, 'rgba(14,10,48,0.24)');
-        this.grad = [gx, gy];
+        this.grad = { gx, gy, bw, bh };
       }
       bx.globalCompositeOperation = 'source-atop';
-      bx.fillStyle = this.grad[0]; bx.fillRect(0, 0, bw, bh);
-      bx.fillStyle = this.grad[1]; bx.fillRect(0, 0, bw, bh);
-      bx.globalCompositeOperation = 'source-over';
+      bx.fillStyle = this.grad.gx; bx.fillRect(0, 0, bw, bh);
+      bx.fillStyle = this.grad.gy; bx.fillRect(0, 0, bw, bh);
     }
-    if (small.width !== W || small.height !== H) { small.width = W; small.height = H; } else sx.clearRect(0, 0, W, H);
-    if (!this.buf || this.buf.length < W * H) { this.buf = new Uint32Array(W * H); this.scratch = new Uint32Array(W * H); }
-    // A figure fills a fraction of its frame and moves little between poses,
-    // so look only around where it was last time...
+    bx.restore();
+    this.glow = true; this.ink = 0;
+
+    if (region) {
+      const r = [Math.max(0, region[0]), Math.max(0, region[1]), Math.min(W - 1, region[2]), Math.min(H - 1, region[3])];
+      sx.clearRect(r[0], r[1], r[2] - r[0] + 1, r[3] - r[1] + 1);
+      this.box = this.resample(r);
+      return small;
+    }
+    sx.clearRect(0, 0, W, H);
+    // Most things fill a fraction of their frame and move little between
+    // frames, so look only around where this one was last time...
     const last = memo && memo.W === W && memo.H === H ? memo.box : null;
     let box = null, all = true;
     if (last) {
       const pad = Math.ceil(5 * density) + 1;
       const r = [Math.max(0, last[0] - pad), Math.max(0, last[1] - pad), Math.min(W - 1, last[2] + pad), Math.min(H - 1, last[3] + pad)];
-      box = this.resample(r, ss);
+      box = this.resample(r);
       // ...unless it turns out to reach the edge of that, and may carry on past it.
       all = !box || (box[0] === r[0] && r[0] > 0) || (box[1] === r[1] && r[1] > 0) || (box[2] === r[2] && r[2] < W - 1) || (box[3] === r[3] && r[3] < H - 1);
       if (all) sx.clearRect(0, 0, W, H);
     }
-    if (all) box = this.resample([0, 0, W - 1, H - 1], ss);
+    if (all) box = this.resample([0, 0, W - 1, H - 1]);
     if (memo) { memo.W = W; memo.H = H; memo.box = box; }
+    this.box = box;
     return small;
   }
 
+  /**
+   * A figure in a box given in its own drawing units: wUnits × hUnits, with
+   * the drawing's origin at (ox, oy). Same options as render.
+   */
+  figure(wUnits, hUnits, ox, oy, density, draw, opts) {
+    return this.render(Math.ceil(wUnits * density - 1e-6), Math.ceil(hUnits * density - 1e-6), ox * density, oy * density, density, draw, opts);
+  }
+
+  /** The last render on a canvas of its own, exactly its size. */
+  copy() {
+    const cv = document.createElement('canvas');
+    cv.width = this.W; cv.height = this.H;
+    cv.getContext('2d').drawImage(this.small, 0, 0, this.W, this.H, 0, 0, this.W, this.H);
+    return cv;
+  }
+
   /** Turn the region r = [x0, y0, x1, y1] (art pixels) of the drawing into pixel art; returns what was filled. */
-  resample(r, ss) {
-    const rw = r[2] - r[0] + 1, rh = r[3] - r[1] + 1;
+  resample(r) {
+    const ss = this.ss, rw = r[2] - r[0] + 1, rh = r[3] - r[1] + 1;
     const src = new Uint32Array(this.bx.getImageData(r[0] * ss, r[1] * ss, rw * ss, rh * ss).data.buffer);
     const out = this.buf.subarray(0, rw * rh);
     const b = pixelate(src, rw, rh, out, ss);
     if (!b) return null;
-    outline(out, rw, rh, this.scratch);
+    if (this.ring) outline(out, rw, rh, this.scratch);
     this.sx.putImageData(new ImageData(new Uint8ClampedArray(this.buf.buffer, 0, rw * rh * 4), rw, rh), r[0], r[1]);
     return [b[0] + r[0], b[1] + r[1], b[2] + r[0], b[3] + r[1]];
+  }
+}
+
+// ───────────── sprites on the world's pixel grid ─────────────
+
+/** How often a second an animated piece of the bar is redrawn as pixels. */
+const WORLD_FPS = 6;
+const HARD_MS = 45;
+const INK = 0.55;   // how much heavier lettering is drawn, in art pixels
+
+/**
+ * Pixel-art sprites of things that stand still in the world: furniture, wall
+ * decor, the floor and walls themselves. Each is painted once by the same
+ * vector code as ever, pixelated, and kept; all of them sit on one grid of
+ * art pixels anchored to the world, so neighbouring pieces line up.
+ *
+ * A painting is handed a stand-in for the frame's `env`. What it reads from
+ * it is noted, and the sprite is redrawn only when one of those values
+ * changes — so a stool is drawn once, and a jukebox that reads the clock is
+ * redrawn a few times a second (the clock it sees ticks at WORLD_FPS).
+ */
+export class SpriteCache {
+  constructor(pix = new Pixelator()) {
+    this.pix = pix;
+    this.map = new Map();
+    this.env = null;
+    this.tq = 0;
+    this.spent = 0;       // ms spent painting this frame (the renderer adds its figures' time too)
+    this.budget = 6;      // ...before refreshes wait their turn
+    this.hard = HARD_MS;  // ...before even brand-new sprites wait (the caller draws them smooth meanwhile)
+    this.frame = 0;
+    const used = this.used = new Set();
+    this.probe = new Proxy({}, { get: (_, k) => { used.add(k); return k === 't' ? this.tq : this.env[k]; } });
+  }
+
+  /** Start a frame: `env` is what paintings may read this frame. */
+  begin(env) {
+    this.env = env;
+    this.tq = Math.floor(env.t * WORLD_FPS) / WORLD_FPS;
+    this.spent = 0;
+    this.hard = HARD_MS;
+    if (++this.frame % 300 === 0) for (const [id, e] of this.map) if (e.seen < this.frame - 600) this.map.delete(id);
+  }
+
+  /**
+   * Paint every new sprite this frame, however long it takes. For a scene
+   * nobody has seen yet: one slow frame beats watching it fill in piecemeal.
+   */
+  rush() { this.hard = Infinity; }
+
+  /** Does sprite `e` still show what its painting would paint now? */
+  current(e) {
+    for (let i = 0; i < e.deps.length; i++) {
+      const k = e.deps[i];
+      if ((k === 't' ? this.tq : this.env[k]) !== e.vals[i]) return false;
+    }
+    return true;
+  }
+
+  /**
+   * The sprite for `id`, painted if need be, or null if there is nothing to
+   * show yet and no time left this frame to paint it.
+   *
+   *   sig     anything else the painting depends on (type, position…): a new
+   *           value throws the old sprite away
+   *   box     [x0, y0, x1, y1], world units: room for the painting. It is
+   *           grown, and the painting redone, if the painting reaches its edge.
+   *   paint(ctx, env)
+   *   opts.outline  ring the sprite with a dark outline, as figures are
+   *   opts.whole    keep the whole box, not just the painted part (needed for patch)
+   */
+  get(id, sig, box, paint, opts = {}) {
+    let e = this.map.get(id);
+    if (!e) this.map.set(id, e = { sig: null, px: 0, ver: 0, late: 0, cv: null, memo: {}, deps: [], vals: [] });
+    e.seen = this.frame;
+    if (e.sig !== sig) { e.px = 0; e.sig = sig; e.box = null; }
+    const px = style.px;
+    if (!e.px) {
+      if (this.spent > this.hard) return null;
+      this.paint(e, box, paint, opts);
+    } else if (e.px !== px || !this.current(e)) {
+      if (this.spent > this.budget && e.late < 6) e.late++;
+      else this.paint(e, box, paint, opts);
+    }
+    return e;
+  }
+
+  paint(e, box, paint, opts) {
+    const t0 = performance.now();
+    const px = style.px;
+    let b = e.box || box, hit = null, W, H, ax, ay;
+    for (let tries = 0; tries < 4; tries++) {
+      ax = Math.floor(b[0] * px); ay = Math.floor(b[1] * px);
+      W = Math.ceil(b[2] * px) - ax; H = Math.ceil(b[3] * px) - ay;
+      this.used.clear();
+      this.pix.render(W, H, -ax, -ay, px, (c) => paint(c, this.probe), { outline: !!opts.outline, glow: false, ink: INK, memo: opts.whole ? null : e.memo });
+      hit = this.pix.box;
+      if (!hit || opts.whole) break;
+      // painted right up to an edge: it probably wanted to go further, so make room
+      const l = hit[0] <= 0, t = hit[1] <= 0, r = hit[2] >= W - 1, d = hit[3] >= H - 1;
+      if (!(l || t || r || d)) break;
+      const gx = (b[2] - b[0]) * 0.35 + 12, gy = (b[3] - b[1]) * 0.35 + 12;
+      b = [b[0] - (l ? gx : 0), b[1] - (t ? gy : 0), b[2] + (r ? gx : 0), b[3] + (d ? gy : 0)];
+    }
+    e.box = b;
+    if (opts.whole) hit = [0, 0, W - 1, H - 1];
+    if (hit) {
+      const w = hit[2] - hit[0] + 1, h = hit[3] - hit[1] + 1;
+      if (!e.cv) { e.cv = document.createElement('canvas'); e.cx = e.cv.getContext('2d'); e.cv.width = w; e.cv.height = h; }
+      else if (e.cv.width < w || e.cv.height < h) { e.cv.width = Math.max(e.cv.width, w); e.cv.height = Math.max(e.cv.height, h); }
+      else e.cx.clearRect(0, 0, e.w, e.h);
+      e.cx.drawImage(this.pix.small, hit[0], hit[1], w, h, 0, 0, w, h);
+      e.ax = ax + hit[0]; e.ay = ay + hit[1]; e.w = w; e.h = h;
+    } else { e.w = 0; e.h = 0; }
+    e.bx = ax; e.by = ay; e.bw = W; e.bh = H;
+    e.px = px; e.late = 0; e.ver++;
+    e.deps = [...this.used];
+    e.vals = e.deps.map((k) => (k === 't' ? this.tq : this.env[k]));
+    this.spent += performance.now() - t0;
+  }
+
+  /**
+   * Repaint just part of a `whole` sprite: rect = [x0, y0, x1, y1] in world
+   * units. For big layers where a little changes (a floor getting grubbier).
+   */
+  patch(id, rect, paint) {
+    const e = this.map.get(id);
+    if (!e || !e.px || e.px !== style.px || !e.cv) return;
+    const t0 = performance.now();
+    const px = e.px;
+    const r = [Math.max(0, Math.floor(rect[0] * px) - e.bx - 1), Math.max(0, Math.floor(rect[1] * px) - e.by - 1), Math.min(e.bw - 1, Math.ceil(rect[2] * px) - e.bx + 1), Math.min(e.bh - 1, Math.ceil(rect[3] * px) - e.by + 1)];
+    if (r[2] < r[0] || r[3] < r[1]) return;
+    const w = r[2] - r[0] + 1, h = r[3] - r[1] + 1;
+    this.pix.render(e.bw, e.bh, -e.bx, -e.by, px, (c) => paint(c, this.probe), { outline: false, glow: false, ink: INK, region: r });
+    e.cx.clearRect(r[0], r[1], w, h);
+    e.cx.drawImage(this.pix.small, r[0], r[1], w, h, r[0], r[1], w, h);
+    e.ver++;
+    this.spent += performance.now() - t0;
+  }
+
+  /**
+   * Put sprite `e` on screen. The context's transform is replaced: z is
+   * device pixels per world unit and (ex, ey) where the world's origin lands,
+   * in device pixels. Sprites are placed on whole device pixels, so pieces
+   * that touch in the world touch on screen.
+   */
+  blit(ctx, e, z, ex, ey) {
+    if (!e.w) return;
+    const r = z / e.px;
+    const x0 = Math.round(ex + e.ax * r), y0 = Math.round(ey + e.ay * r);
+    const x1 = Math.round(ex + (e.ax + e.w) * r), y1 = Math.round(ey + (e.ay + e.h) * r);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.imageSmoothingEnabled = r < 0.999;   // art pixels stay hard-edged unless they are being shrunk
+    ctx.drawImage(e.cv, 0, 0, e.w, e.h, x0, y0, x1 - x0, y1 - y0);
+    ctx.imageSmoothingEnabled = true;
   }
 }

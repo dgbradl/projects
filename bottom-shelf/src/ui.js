@@ -28,10 +28,21 @@ const urlCache = new Map();
 const faceCache = new WeakMap();
 const lookCache = new Map();
 
+const ICON_SS = 3;   // a pixel-art thumbnail is drawn this much too big, then cut down
 function itemImg(id, size = 52) {
-  const key = `i:${id}:${size}`;
-  if (!urlCache.has(key)) urlCache.set(key, itemIcon(ITEMS[id], size).toDataURL());
-  return `<img class="ic" src="${urlCache.get(key)}" width="${size}" height="${size}" alt="">`;
+  const key = `${style.pixel ? 'p' : 'i'}:${id}:${size}`;
+  if (!urlCache.has(key)) {
+    let cv;
+    if (style.pixel) {
+      // one art pixel per CSS pixel, like the portraits
+      const src = itemIcon(ITEMS[id], size, { scale: ICON_SS, flat: true });
+      if (!facePix) facePix = new Pixelator();
+      facePix.render(size, size, 0, 0, 1 / ICON_SS, (c) => c.drawImage(src, 0, 0), { outline: false });
+      cv = facePix.copy();
+    } else cv = itemIcon(ITEMS[id], size);
+    urlCache.set(key, cv.toDataURL());
+  }
+  return `<img class="ic${style.pixel ? ' px' : ''}" src="${urlCache.get(key)}" width="${size}" height="${size}" alt="">`;
 }
 
 function drinkImg(id, size = 30) {
@@ -66,8 +77,8 @@ function faceImg(look, size = 56) {
       // one art pixel per CSS pixel: a portrait is drawn finer than the figure in the room
       if (!facePix) facePix = new Pixelator();
       const u = span / 0.94;                       // the frame, in the drawing's own units
-      const art = facePix.render(u, u, u / 2 - 1.5 - (SNOUT[look.kind] || 0), u * 0.09 + H, size / u, (c) => drawChar(c, look, pose));
-      byLook[key] = art.toDataURL();
+      facePix.figure(u, u, u / 2 - 1.5 - (SNOUT[look.kind] || 0), u * 0.09 + H, size / u, (c) => drawChar(c, look, pose));
+      byLook[key] = facePix.copy().toDataURL();
     } else {
       const cv = document.createElement('canvas');
       cv.width = cv.height = size * 2;
@@ -652,7 +663,7 @@ export function createUI(app) {
       <p class="muted">Seed “${esc(g.seedStr)}” · day ${g.day} · your game saves itself every morning and after every change.</p>
       <div class="choices">
         <button data-act="close"><b>Back to the bar</b></button>
-        <button data-act="chars"><b>Characters: ${!style.pixel ? 'smooth' : style.grain === 1 ? 'pixel art' : 'chunky pixel art'}</b><small>${!style.pixel ? 'Switch to fine pixel-art sprites.' : style.grain === 1 ? 'Switch to bigger, chunkier pixels.' : 'Switch to the smooth, hand-inked look.'}</small></button>
+        <button data-act="chars"><b>Art style: ${!style.pixel ? 'smooth' : style.grain === 1 ? 'pixel art' : 'chunky pixel art'}</b><small>${!style.pixel ? 'Switch the bar and everyone in it to fine pixel art.' : style.grain === 1 ? 'Switch to bigger, chunkier pixels.' : 'Switch to the smooth, hand-inked look.'}</small></button>
         <button data-act="quit"><b>Save and go to the title screen</b></button>
         <button data-act="restart"><b>Abandon this bar</b><small>Deletes the save. The regulars will cope.</small></button>
       </div>`);

@@ -30,11 +30,12 @@ It plays on a phone too: the panel becomes a bottom sheet. The ✨ button in the
 (bloom and colour grade) off and on; the game also turns it off by itself if
 frames are running slow.
 
-**The cast is pixel art.** Everyone in the bar is drawn as a high-resolution
-pixel sprite — hard edges, a limited palette, a one-pixel outline — against
-the smooth painted city. The ☰ menu cycles the character style: fine pixels
-(the default), chunkier pixels, or the original smooth hand-inked look. Your
-choice is remembered.
+**The bar is pixel art.** The cast, the furniture, the floor, the walls and
+the sign out front are all drawn as high-resolution pixel art — hard edges, a
+limited palette, one shared grid of pixels — while the lighting, shadows,
+weather and the city around the bar stay smooth. The ☰ menu cycles the art
+style: fine pixels (the default), chunkier pixels, or the original smooth
+hand-inked look. Your choice is remembered.
 
 ## How it works
 
@@ -85,7 +86,7 @@ The game saves itself to the browser every morning and after every change.
 
 ```sh
 npm run lint       # ESLint
-npm test           # Vitest: generation, layout, the night sim, owner actions, balance guards, saves, every character pose, the pixel-art pass
+npm test           # Vitest: generation, layout, the night sim, owner actions, balance guards, saves, every character pose, the pixel-art pass and its sprite cache
 npm run build      # production build
 npm run test:e2e   # Playwright: boots the build and plays a full night
 ```
@@ -98,6 +99,9 @@ Two dev pages are served by the dev server alongside the game:
 - `scene.html` — the renderer on its own. `?seed=demo&night=120&tier=2&zoom=2`
   jumps straight to a busy night; `floor`, `wall`, `cash` and `rep` work too.
   `chars=smooth` turns the pixel art off and `px=1.5` pins its density.
+  `clear=1` empties the room and `items=pool,0,3;stool,1,2` /
+  `walls=tv,N,5` refill it, for looking at furniture. `anim=1` keeps it
+  moving.
 - `sheet.html` — the character art sheet: every kind in every pose.
   `?lineup` for the cast photo, `?only=wizard,ghost`, `?z=4` to zoom,
   `#anim` to animate, `?pixel=1.7` to see them as pixel sprites at that many
@@ -113,5 +117,5 @@ Two dev pages are served by the dev server alongside the game:
 | `src/render.js` | The frame: cached city and ground layers, depth-sorted scene, shadows, night lightmap, glows, bloom, weather and colour grade |
 | `src/city.js`, `src/street.js`, `src/shell.js`, `src/items.js`, `src/tex.js` | Drawing the skyline and buildings, the street and its props, the bar's walls and floor, the furniture, and procedural textures |
 | `src/charkit.js`, `src/people.js`, `src/critters.js`, `src/chars.js` | Characters: a small rig (two-bone IK limbs, shading, faces, glassware), the humans and their outfits, and everyone else |
-| `src/pixel.js` | The pixel-art pass: a posed figure is resampled onto a coarse grid (each art pixel takes the colour most of it is covered by), snapped to a small palette and outlined. Still no image files — the same code-drawn art, re-rasterised |
+| `src/pixel.js` | The pixel-art pass: a drawing is resampled onto a coarse grid (each art pixel takes the colour most of it is covered by) and snapped to a small palette; figures also get an outline. Furniture, walls and floor are kept as sprites on one world-wide pixel grid, each repainted only when something it actually read (the clock, night, the music) changes. Still no image files — the same code-drawn art, re-rasterised |
 | `src/ui.js`, `src/main.js`, `src/audio.js` | DOM panels and modals, the game loop and input, synthesised sound |

@@ -35,7 +35,7 @@ body.placing #scene { cursor: crosshair; }
 }
 .brand { min-width: 0; }
 .brand .bn { font: 22px/1 var(--display); letter-spacing: 0.04em; color: #fff; text-shadow: 0 0 12px rgba(255, 95, 162, 0.75), 0 0 2px var(--pink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 34vw; }
-.brand .bt { font-size: 11px; color: var(--cyan); text-transform: uppercase; letter-spacing: 0.12em; margin-top: 3px; white-space: nowrap; }
+.brand .bt { font-size: 11px; color: var(--cyan); text-transform: uppercase; letter-spacing: 0.12em; margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .stats { display: flex; gap: 20px; align-items: center; margin-left: auto; }
 .st label { display: block; font-size: 10px; text-transform: uppercase; letter-spacing: 0.1em; color: var(--muted); }
 .st { white-space: nowrap; }
@@ -147,7 +147,7 @@ body.placing #scene { cursor: crosshair; }
 /* people */
 .person { display: flex; gap: 10px; align-items: center; padding: 8px 0; border-top: 1px solid var(--line); }
 .person:first-of-type { border-top: 0; }
-.face.px { image-rendering: pixelated; }
+.face.px, .ic.px { image-rendering: pixelated; }
 .face { flex: none; border-radius: 12px; background: radial-gradient(circle at 50% 35%, #3b3460, #1d1934); border: 1px solid var(--line); }
 .pi { flex: 1; min-width: 0; }
 .role { font-size: 11px; color: var(--cyan); white-space: nowrap; }

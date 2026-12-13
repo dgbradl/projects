@@ -18,6 +18,8 @@ if (q.get('weather')) g.forecast.weather = q.get('weather');
 if (q.get('special')) g.forecast.special = q.get('special');
 if (q.get('rep')) g.rep = +q.get('rep');
 for (let i = 0; i < +(q.get('expand') || 0); i++) { g.cash += 99999; g.tier = 4; console.log('expand', JSON.stringify(Game.expand(g))); }
+if (q.get('clear')) { g.items = []; g.wallItems = []; }
+
 for (const spec of (q.get('items') || '').split(';').filter(Boolean)) {
   const [type, x, y, rot] = spec.split(',');
   g.cash += 99999; const r = Game.placeItem(g, type, +x, +y, +(rot || 0)); if (!r.ok) console.log('place fail', type, r.why);

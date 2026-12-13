@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach } from 'vitest';
-import { style, fitDensity, samplesFor, snapColour, pixelate, outline } from '../../src/pixel.js';
+import { style, fitDensity, samplesFor, snapColour, pixelate, outline, SpriteCache } from '../../src/pixel.js';
 
 // Pixels the way a little-endian Uint32 view of canvas bytes holds them.
 const rgba = (r, g, b, a = 255) => ((a << 24) | (b << 16) | (g << 8) | r) >>> 0;
@@ -157,5 +157,99 @@ describe('density', () => {
   it('samples coarse sprites more finely than fine ones', () => {
     expect(samplesFor(0.85)).toBeGreaterThan(samplesFor(1.7));
     expect(samplesFor(1.7)).toBeGreaterThanOrEqual(2);
+  });
+});
+
+describe('world sprites', () => {
+  afterEach(() => { style.px = 1; style.locked = false; });
+
+  // Stands in for the canvas work: runs the painting, reports nothing drawn.
+  const stub = () => ({ box: null, small: null, render(W, H, tx, ty, density, draw) { draw({}); } });
+  const BOX = [0, 0, 10, 10];
+  const setup = (env) => {
+    const cache = new SpriteCache(stub());
+    const frame = (patch = {}) => { Object.assign(env, patch); cache.begin(env); };
+    return { cache, frame };
+  };
+
+  it('paints a still thing once, however many frames pass', () => {
+    const { cache, frame } = setup({ t: 0, night: false });
+    let n = 0;
+    for (let i = 0; i < 30; i++) { frame({ t: i / 60 }); cache.get('stool', 'a', BOX, () => { n++; }); }
+    expect(n).toBe(1);
+  });
+
+  it('repaints when something the painting read has changed, and only then', () => {
+    const { cache, frame } = setup({ t: 0, night: false, music: false });
+    let n = 0;
+    const paint = (c, env) => { n++; return env.night; };
+    frame(); cache.get('lamp', 'a', BOX, paint);
+    frame({ music: true }); cache.get('lamp', 'a', BOX, paint);
+    expect(n).toBe(1);
+    frame({ night: true }); cache.get('lamp', 'a', BOX, paint);
+    expect(n).toBe(2);
+    frame(); cache.get('lamp', 'a', BOX, paint);
+    expect(n).toBe(2);
+  });
+
+  it('runs animated things at a few frames a second, not sixty', () => {
+    const { cache, frame } = setup({ t: 0 });
+    let n = 0;
+    const seen = new Set();
+    for (let i = 0; i < 120; i++) { frame({ t: i / 60 }); cache.get('jukebox', 'a', BOX, (c, env) => { n++; seen.add(env.t); }); }
+    expect(n).toBeGreaterThanOrEqual(10);
+    expect(n).toBeLessThanOrEqual(14);
+    expect(seen.size).toBe(n);
+  });
+
+  it('starts over when the thing itself changes or the pixel size does', () => {
+    const { cache, frame } = setup({ t: 0 });
+    let n = 0;
+    const paint = () => { n++; };
+    frame(); cache.get('table', 'at 1,1', BOX, paint);
+    frame(); cache.get('table', 'at 2,1', BOX, paint);
+    expect(n).toBe(2);
+    style.px = 2;
+    frame(); cache.get('table', 'at 2,1', BOX, paint);
+    expect(n).toBe(3);
+  });
+
+  it('puts refreshes off when a frame is over budget, but never for long', () => {
+    const { cache, frame } = setup({ t: 0, night: false });
+    let n = 0;
+    const paint = (c, env) => { n++; return env.night; };
+    frame(); cache.get('sign', 'a', BOX, paint);
+    let waited = 0;
+    for (; waited < 20 && n === 1; waited++) { frame({ night: true }); cache.spent = cache.budget + 1; cache.get('sign', 'a', BOX, paint); }
+    expect(waited).toBeGreaterThan(1);
+    expect(waited).toBeLessThan(10);
+    expect(n).toBe(2);
+  });
+
+  it('hands back nothing for a new sprite when the frame is badly over, so the caller can draw it plain', () => {
+    const { cache, frame } = setup({ t: 0 });
+    let n = 0;
+    frame(); cache.spent = cache.hard + 1;
+    expect(cache.get('booth', 'a', BOX, () => { n++; })).toBe(null);
+    expect(n).toBe(0);
+    frame();
+    expect(cache.get('booth', 'a', BOX, () => { n++; })).not.toBe(null);
+    expect(n).toBe(1);
+  });
+
+  it('paints everything at once when asked to rush, for that frame only', () => {
+    const { cache, frame } = setup({ t: 0 });
+    frame(); cache.rush(); cache.spent = 500;
+    expect(cache.get('wall', 'a', BOX, () => {})).not.toBe(null);
+    frame(); cache.spent = 500;
+    expect(cache.get('door', 'a', BOX, () => {})).toBe(null);
+  });
+
+  it('forgets sprites that have not been drawn for a long while', () => {
+    const { cache, frame } = setup({ t: 0 });
+    frame(); cache.get('sold', 'a', BOX, () => {}); cache.get('kept', 'a', BOX, () => {});
+    for (let i = 0; i < 1300; i++) { frame(); cache.get('kept', 'a', BOX, () => {}); }
+    expect(cache.map.has('kept')).toBe(true);
+    expect(cache.map.has('sold')).toBe(false);
   });
 });

@@ -20,9 +20,9 @@ const PIXEL = q.has('pixel') ? +(q.get('pixel') || 1) : 0;
 const pix = PIXEL ? new Pixelator() : null;
 function drawChar(cx, look, o) {
   if (!PIXEL) return drawSmooth(cx, look, o);
-  const art = pix.render(96, 122, 48, 108, PIXEL, (k) => drawSmooth(k, look, o), true);
+  const art = pix.figure(96, 122, 48, 108, PIXEL, (k) => drawSmooth(k, look, o), { light: true });
   cx.imageSmoothingEnabled = false;
-  cx.drawImage(art, 0, 0, art.width, art.height, -48, -108, 96, 122);
+  cx.drawImage(art, 0, 0, pix.W, pix.H, -48, -108, pix.W / PIXEL, pix.H / PIXEL);
   cx.imageSmoothingEnabled = true;
 }
 const rng = new RNG(+(q.get('seed') || 7));

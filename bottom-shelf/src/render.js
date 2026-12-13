@@ -2,12 +2,12 @@
 // furniture and characters, soft shadows, night lighting, bloom and colour
 // grade, weather, and the little overlays (emotes, floating cash).
 
-import { P, unP, HW, HH, diamond, poly, rr, onGround } from './iso.js';
+import { P, unP, HW, HH, diamond, poly, rr, onGround, onFaceY, onFaceX } from './iso.js';
 import { ITEMS } from './defs.js';
 import { itemCells, cellsFor, PAD, DX, DY } from './grid.js';
 import { grid } from './game.js';
 import { drawChar, charHeight, drawGlass, drawFrog } from './chars.js';
-import { style, fitDensity, Pixelator } from './pixel.js';
+import { style, fitDensity, Pixelator, SpriteCache } from './pixel.js';
 import { expr } from './charkit.js';
 import { drawItemCell, drawFlat, cellHasFront, seatLift, BAR_H } from './items.js';
 import { drawWallItem } from './items.js';
@@ -48,6 +48,8 @@ export class Renderer {
     this._band = null;
     this.fx = true;
     this.sprites = new WeakMap(); // look -> its last finished frame
+    this.world = new SpriteCache(); // pixel-art sprites of the bar and its furniture
+    this.wz = 1; this.wex = 0; this.wey = 0; // the world transform, in device pixels
   }
 
   resize() {
@@ -70,18 +72,25 @@ export class Renderer {
   get cx() { return this.view.x + this.view.w / 2; }
   get cy() { return this.view.y + this.view.h / 2; }
 
-  fit(g) {
+  /**
+   * Frame the whole bar. `lazy` is for a window being dragged to a new size:
+   * the pixel art keeps its density until the dragging stops, so it is not
+   * all redrawn at every step.
+   */
+  fit(g, lazy = false) {
     const { w, h } = g.room;
     const left = -h * HW - 70, right = w * HW + 70, top = -WALL_H - 70, bottom = (w + h) * HH + 96;
     this.cam.zoom = clamp(Math.min(this.view.w / (right - left), this.view.h / (bottom - top)), 0.45, 2.6);
     this.cam.x = (left + right) / 2;
     this.cam.y = (top + bottom) / 2;
+    const first = !this.fitS;
     this.fitS = this.cam.zoom * this.dpr;
-    fitDensity(this.fitS, this.dpr);
+    if (lazy && !first) this.refitAt = performance.now() + 250;
+    else { this.refitAt = 0; fitDensity(this.fitS, this.dpr); }
   }
 
-  /** The character style changed: pick the sprite density again for the fitted view. */
-  restyle() { if (this.fitS) fitDensity(this.fitS, this.dpr); }
+  /** The art style changed: pick the sprite density again for the fitted view. */
+  restyle() { if (this.fitS) { this.refitAt = 0; fitDensity(this.fitS, this.dpr); } }
 
   w2s(wx, wy) { return [this.cx + (wx - this.cam.x) * this.cam.zoom, this.cy + (wy - this.cam.y) * this.cam.zoom]; }
   s2w(sx, sy) { return [(sx - this.cx) / this.cam.zoom + this.cam.x, (sy - this.cy) / this.cam.zoom + this.cam.y]; }
@@ -159,7 +168,94 @@ export class Renderer {
 
   setWorld(ctx, q = 1) {
     const z = this.cam.zoom * this.dpr * q;
-    ctx.setTransform(z, 0, 0, z, (this.cx - this.cam.x * this.cam.zoom) * this.dpr * q, (this.cy - this.cam.y * this.cam.zoom) * this.dpr * q);
+    let ex = (this.cx - this.cam.x * this.cam.zoom) * this.dpr * q, ey = (this.cy - this.cam.y * this.cam.zoom) * this.dpr * q;
+    // pixel art wants the world to start on a whole device pixel
+    if (q === 1 && style.pixel) { ex = Math.round(ex); ey = Math.round(ey); }
+    ctx.setTransform(z, 0, 0, z, ex, ey);
+  }
+
+  // ───────────── the bar as pixel art ─────────────
+
+  /**
+   * Draw a piece of the world as a pixel sprite (see SpriteCache.get) onto a
+   * context that has the world transform. False if there is no sprite to show
+   * this frame, in which case the caller draws the piece the smooth way.
+   */
+  sprite(ctx, id, sig, box, paint, opts) {
+    const e = this.world.get(id, sig, box, paint, opts);
+    if (!e) return false;
+    this.world.blit(ctx, e, this.wz, this.wex, this.wey);
+    ctx.setTransform(this.wz, 0, 0, this.wz, this.wex, this.wey);
+    return true;
+  }
+
+  /** The floor and back walls as one pixel layer; only the tiles whose grime changed are redone. */
+  shellLayer(g, sc) {
+    const { w, h, grime } = g.room;
+    const paint = (c) => { S.drawFloor(c, g, sc); S.drawBackWalls(c, g, sc); };
+    const sig = `${w}x${h}|${g.floor}|${g.wall}|${sc.seed}|${g.problems.sticky ? 1 : 0}${g.problems.flicker ? 1 : 0}${g.problems.leak ? 1 : 0}${g.problems.smell ? 1 : 0}`;
+    const box = [-(h + 0.22) * HW - 2, -WALL_H - 0.44 * HH - 3, (w + 0.22) * HW + 2, (w + h) * HH + 2];
+    const had = this.world.map.get('shell');
+    if (!had || had.sig !== sig) this.world.rush();   // a room not drawn before: build all of it now
+    const e = this.world.get('shell', sig, box, paint, { whole: true });
+    if (!e) return null;
+    const lv = (v) => Math.round(v * 12);
+    if (e.ver !== this._shellVer || !this._grime || this._grime.length !== grime.length) this._grime = Int8Array.from(grime, lv);
+    else if (e.px === style.px) {
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      for (let i = 0; i < grime.length; i++) {
+        const v = lv(grime[i]);
+        if (v === this._grime[i]) continue;
+        this._grime[i] = v;
+        const tx = i % w, ty = (i - tx) / w, m = 0.6;   // a stain spills a little past its tile
+        x0 = Math.min(x0, (tx - ty - 1 - 2 * m) * HW); x1 = Math.max(x1, (tx - ty + 1 + 2 * m) * HW);
+        y0 = Math.min(y0, (tx + ty - 2 * m) * HH); y1 = Math.max(y1, (tx + ty + 2 + 2 * m) * HH);
+      }
+      if (x1 > x0) this.world.patch('shell', [x0, y0, x1, y1], paint);
+    }
+    this._shellVer = e.ver;
+    return e;
+  }
+
+  /** A rug, dance floor or other flat piece. */
+  flat(ctx, def, it, env, pre = 'f') {
+    if (style.pixel) {
+      const cells = cellsFor(it.type, it.rot);
+      const ew = Math.max(...cells.map((c) => c.dx)) + 1, eh = Math.max(...cells.map((c) => c.dy)) + 1;
+      const box = [(it.x - it.y - eh) * HW - 4, (it.x + it.y) * HH - 4, (it.x + ew - it.y) * HW + 4, (it.x + it.y + ew + eh) * HH + 4];
+      if (this.sprite(ctx, `${pre}${it.uid}`, `${it.type}|${it.x}|${it.y}|${it.rot}`, box, (c, e) => drawFlat(c, def, it, e))) return;
+    }
+    drawFlat(ctx, def, it, env);
+  }
+
+  /** One cell of a piece of furniture (pass 1 is the part that stands in front of whoever uses it). */
+  itemCell(ctx, def, it, c, env, pass, id, sig) {
+    if (style.pixel) {
+      const [x, y] = P(c.x, c.y);
+      if (this.sprite(ctx, id, sig, [x - HW - 14, y - 112, x + HW + 14, y + 2 * HH + 8], (q, e) => drawItemCell(q, def, it, c, e, pass))) return;
+    }
+    drawItemCell(ctx, def, it, c, env, pass);
+  }
+
+  /** Something hanging on a back wall. */
+  wallItem(ctx, wi, env, pre = 'w') {
+    const def = ITEMS[wi.type];
+    const N = wi.wall === 'N';
+    const paint = (c, e) => (N ? onFaceY(c, wi.pos + 0.5, 0, (q) => drawWallItem(q, def, wi, e)) : onFaceX(c, 0, wi.pos + 0.5, (q) => drawWallItem(q, def, wi, e)));
+    if (style.pixel) {
+      const [x, y] = N ? P(wi.pos + 0.5, 0) : P(0, wi.pos + 0.5);
+      if (this.sprite(ctx, `${pre}${wi.uid}`, `${wi.type}|${wi.wall}|${wi.pos}`, [x - 22, y - WALL_H - 14, x + 22, y + 14], paint)) return;
+    }
+    paint(ctx, env);
+  }
+
+  /** A pendant lamp. */
+  bulb(ctx, b, i, env, tier) {
+    if (style.pixel) {
+      const [x, y] = P(b.x, b.y, 84);
+      if (this.sprite(ctx, `b${i}`, `${b.x}|${b.y}|${tier}`, [x - 13, y - (WALL_H - 78) - 4, x + 13, y + 8], (c, e) => this.drawBulb(c, b, e, tier))) return;
+    }
+    this.drawBulb(ctx, b, env, tier);
   }
 
   /** Repaint a static layer only when what it shows has changed. */
@@ -264,16 +360,16 @@ export class Renderer {
     const px = pixel ? style.px : 0;
     const unfit = e.pw !== pw || e.ph !== ph || e.px !== px;
     const stale = unfit || e.sig !== sig || e.slot !== slot;
-    // Pixel poses are made on the CPU, so a frame only gets to spend so long
-    // on them; a figure that misses out holds its last pose for a frame or
-    // few (never many), which costs the crowd some animation, not the game
-    // its frame rate.
-    if (stale && pixel && !unfit && this.poseMs > POSE_BUDGET && (e.late || 0) < 5) e.late = (e.late || 0) + 1;
+    // Pixel art is made on the CPU, so a frame only gets to spend so long on
+    // it (figures and furniture share the allowance); a figure that misses
+    // out holds its last pose for a frame or few (never many), which costs
+    // the crowd some animation, not the game its frame rate.
+    if (stale && pixel && !unfit && this.world.spent > POSE_BUDGET && (e.late || 0) < 5) e.late = (e.late || 0) + 1;
     else if (stale) {
       if (pixel) {
         const t0 = performance.now();
         this.posePixel(a.look, o, up, pw, ph, e);
-        this.poseMs += performance.now() - t0;
+        this.world.spent += performance.now() - t0;
       } else this.pose(a.look, o, s, pw, ph, e);
       e.sig = sig; e.slot = slot; e.px = px; e.late = 0;
     }
@@ -281,10 +377,11 @@ export class Renderer {
     ctx.globalAlpha = alpha;
     if (!pixel) ctx.drawImage(e.cv, 0, 0, pw, ph, sx - SPR.x, sy - SPR.top, ww, wh);
     else if (Math.abs(s / style.px - up) < 0.01) {
-      // the view the density was fitted to: art pixels sit exactly on device pixels
+      // the view the density was fitted to: art pixels sit exactly on device
+      // pixels, and on the same grid as the furniture's
       const m = ctx.getTransform();
       ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.drawImage(e.cv, Math.round(m.a * (sx - SPR.x) + m.e), Math.round(m.d * (sy - SPR.top) + m.f));
+      ctx.drawImage(e.cv, m.e + Math.round((m.a * (sx - SPR.x)) / up) * up, m.f + Math.round((m.d * (sy - SPR.top)) / up) * up);
     } else ctx.drawImage(e.cv, 0, 0, pw, ph, sx - SPR.x, sy - SPR.top, pw / up / style.px, ph / up / style.px);
     ctx.restore();
     return { a, sx, sy, h: charHeight(a.look) + (o.lift || 0), k: a.x + a.y };
@@ -334,14 +431,15 @@ export class Renderer {
   posePixel(look, o, up, pw, ph, e) {
     if (!this.pixelator) this.pixelator = new Pixelator();
     if (!e.memo) e.memo = {};
-    const art = this.pixelator.render(SPR.x * 2, SPR.top + SPR.bot, SPR.x, SPR.top, style.px, (c) => drawChar(c, look, o), true, e.memo);
+    const pix = this.pixelator;
+    const art = pix.figure(SPR.x * 2, SPR.top + SPR.bot, SPR.x, SPR.top, style.px, (c) => drawChar(c, look, o), { light: true, memo: e.memo });
     const { cv, cx } = e;
     if (cv.width !== pw || cv.height !== ph) { cv.width = pw; cv.height = ph; } else cx.clearRect(0, 0, pw, ph);
     e.pw = pw; e.ph = ph;
     const b = e.memo.box;
     if (!b) return;
     // blow up just the part with the figure in it (and its outline)
-    const x = Math.max(0, b[0] - 1), y = Math.max(0, b[1] - 1), w = Math.min(art.width, b[2] + 2) - x, h = Math.min(art.height, b[3] + 2) - y;
+    const x = Math.max(0, b[0] - 1), y = Math.max(0, b[1] - 1), w = Math.min(pix.W, b[2] + 2) - x, h = Math.min(pix.H, b[3] + 2) - y;
     cx.globalAlpha = 1;
     cx.imageSmoothingEnabled = false;
     cx.drawImage(art, x, y, w, h, x * up, y * up, w * up, h * up);
@@ -351,9 +449,10 @@ export class Renderer {
 
   draw(g, ui = {}, t = 0) {
     this.resize();
-    this.poseMs = 0;
+    if (this.refitAt && performance.now() >= this.refitAt) this.restyle();
     const { ctx, fgx, W, H, dpr } = this;
     const z = this.cam.zoom;
+    const pix = style.pixel;
     const n = g.night;
     const night = g.phase === 'night' && !!n;
     const sc = S.sceneFor(g);
@@ -368,6 +467,10 @@ export class Renderer {
       env.flash = ph > off && ph < off + 0.1 ? 1 : ph > off + 0.16 && ph < off + 0.3 ? 0.55 : 0;
     }
     this.picks = [];
+    this.world.begin(env);
+    this.wz = z * dpr;
+    this.wex = Math.round((this.cx - this.cam.x * z) * dpr);
+    this.wey = Math.round((this.cy - this.cam.y * z) * dpr);
     const camKey = `${this.cam.x.toFixed(2)}|${this.cam.y.toFixed(2)}|${z.toFixed(4)}|${this.cx}|${this.cy}|${sc.key}|${night ? 1 : 0}|${env.weather}`;
 
     // ── sky, then the cached city behind the bar ──
@@ -393,11 +496,12 @@ export class Renderer {
     let gk = 0;
     const grime = g.room.grime;
     for (let i = 0; i < grime.length; i++) gk = (gk * 31 + Math.round(grime[i] * 12)) | 0;
-    this.cached('gd', this.gd, this.gdx, `${camKey}|${g.floor}|${g.wall}|${gk}|${g.problems.sticky ? 1 : 0}${g.problems.flicker ? 1 : 0}`, (x) => {
+    const shell = pix ? this.shellLayer(g, sc) : null;
+    this.cached('gd', this.gd, this.gdx, `${camKey}|${g.floor}|${g.wall}|${gk}|${g.problems.sticky ? 1 : 0}${g.problems.flicker ? 1 : 0}|${shell ? `${shell.ver}@${shell.px}` : pix ? 'wait' : 'smooth'}`, (x) => {
       this.setWorld(x);
       S.drawStreet(x, sc, g, env);
-      S.drawFloor(x, g, sc);
-      S.drawBackWalls(x, g, sc);
+      if (shell) this.world.blit(x, shell, this.wz, this.wex, this.wey);
+      else { S.drawFloor(x, g, sc); S.drawBackWalls(x, g, sc); }
     });
 
     // ── foreground layer ──
@@ -411,22 +515,23 @@ export class Renderer {
     // gather everything that gets depth-sorted
     const moving = ui.ghost && ui.ghost.uid != null ? ui.ghost.uid : -1;
     const D = [], O = S.streetProps(sc, g, env);
-    const pushCells = (it, alpha) => {
+    const pushCells = (it, alpha, pre = 'i') => {
       const def = ITEMS[it.type];
-      for (const c of itemCells(it)) {
-        const wrap = (pass) => () => { if (alpha < 1) fgx.globalAlpha = alpha; drawItemCell(fgx, def, it, c, env, pass); fgx.globalAlpha = 1; };
+      const sig = `${it.type}|${it.x}|${it.y}|${it.rot}`;
+      itemCells(it).forEach((c, ci) => {
+        const wrap = (pass) => () => { if (alpha < 1) fgx.globalAlpha = alpha; this.itemCell(fgx, def, it, c, env, pass, `${pre}${it.uid}:${ci}:${pass}`, sig); fgx.globalAlpha = 1; };
         if (c.t !== 'f') D.push({ k: c.x + c.y + 1, f: wrap(0) });
         if (cellHasFront(def, it, c)) D.push({ k: c.x + c.y + (c.t === 'l' ? 1.6 : c.t === 'f' ? 1.5 : 1.03), f: wrap(1) });
-      }
+      });
     };
     for (const it of g.items) if (it.uid !== moving) pushCells(it, 1);
     if (ui.ghost && !ui.ghost.wall && ui.ghost.x != null) {
       const gh = ui.ghost;
       const it = { uid: gh.uid ?? 0, type: gh.type, x: gh.x, y: gh.y, rot: gh.rot };
-      if (ITEMS[gh.type].cells[0].t === 'f') D.push({ k: -1, f: () => { fgx.globalAlpha = 0.75; drawFlat(fgx, ITEMS[gh.type], it, env); fgx.globalAlpha = 1; } });
-      pushCells(it, 0.75);
+      if (ITEMS[gh.type].cells[0].t === 'f') D.push({ k: -1, f: () => { fgx.globalAlpha = 0.75; this.flat(fgx, ITEMS[gh.type], it, env, 'gf'); fgx.globalAlpha = 1; } });
+      pushCells(it, 0.75, 'gi');
     }
-    for (const b of sc.bulbs) D.push({ k: b.x + b.y + 1.2, f: () => this.drawBulb(fgx, b, env, g.tier) });
+    sc.bulbs.forEach((b, i) => D.push({ k: b.x + b.y + 1.2, f: () => this.bulb(fgx, b, i, env, g.tier) }));
     if (g.problems.leak && g.leak) D.push({ k: g.leak.x + g.leak.y + 1.1, f: () => this.drawLeak(fgx, g, env) });
 
     const actors = night ? [...n.staff, ...n.patrons, ...this.bandActors(g, n)] : g.phase === 'over' ? [] : this.dayActors(g);
@@ -441,10 +546,22 @@ export class Renderer {
     }
     if (night) {
       for (const d of n.decals) {
-        if (d.type === 'frog') D.push({ k: d.x + d.y, f: () => { const [sx, sy] = P(d.x, d.y); fgx.save(); fgx.translate(sx, sy); drawFrog(fgx, env.t, d.seed); fgx.restore(); } });
+        if (d.type === 'frog') {
+          D.push({ k: d.x + d.y, f: () => {
+            const [sx, sy] = P(d.x, d.y);
+            const paint = (c, e) => { c.save(); c.translate(sx, sy); drawFrog(c, e.t, d.seed); c.restore(); };
+            if (!pix || !this.sprite(fgx, `fr${d.seed}`, `${d.x}|${d.y}`, [sx - 14, sy - 24, sx + 14, sy + 8], paint, { outline: true })) paint(fgx, env);
+          } });
+        }
       }
       for (const o of n.orders) {
-        if (o.state === 'ready' && o.cx != null) D.push({ k: o.cx + o.cy + 1.05, f: () => { const [sx, sy] = P(o.cx + 0.5, o.cy + 0.5, BAR_H); drawGlass(fgx, sx, sy, o.drink, 1, env.t); } });
+        if (o.state === 'ready' && o.cx != null) {
+          D.push({ k: o.cx + o.cy + 1.05, f: () => {
+            const [sx, sy] = P(o.cx + 0.5, o.cy + 0.5, BAR_H);
+            const paint = (c, e) => drawGlass(c, sx, sy, o.drink, 1, e.t);
+            if (!pix || !this.sprite(fgx, `gl${o.cx}:${o.cy}`, o.drink, [sx - 9, sy - 18, sx + 9, sy + 5], paint, { outline: true })) paint(fgx, env);
+          } });
+        }
       }
       for (const br of n.brawls) D.push({ k: br.x + br.y + 0.5, f: () => this.drawBrawl(fgx, br, env) });
     }
@@ -465,19 +582,20 @@ export class Renderer {
     for (const it of g.items) {
       if (it.uid === moving) continue;
       const def = ITEMS[it.type];
-      if (def.cells[0].t === 'f') drawFlat(fgx, def, it, env);
+      if (def.cells[0].t === 'f') this.flat(fgx, def, it, env);
     }
     if (night) this.drawDecals(fgx, n, env);
     if (ui.build) this.drawBuildFloor(fgx, g, ui);
 
-    S.drawWallStuff(fgx, g, sc, env);
-    S.drawSign(fgx, g, env);
+    if (pix) { for (const wi of g.wallItems) this.wallItem(fgx, wi, env); S.drawWallPests(fgx, g, sc, env); }
+    else S.drawWallStuff(fgx, g, sc, env);
+    if (!pix || !this.sprite(fgx, 'sign', `${g.sign}|${g.barName}|${w}`, [-8, -WALL_H - 66, w * HW + 8, w * HH - WALL_H + 8], (c, e) => S.drawSign(c, g, e))) S.drawSign(fgx, g, env);
     if (ui.ghost && ui.ghost.wall) this.drawWallGhost(fgx, g, ui.ghost, env);
     if (ui.sel && ui.sel.kind === 'wall') this.wallOutline(fgx, ui.sel.it.wall, ui.sel.it.pos, '#ffe36a');
 
     D.sort((a, b) => a.k - b.k);
     for (const d of D) d.f(fgx);
-    S.drawStubs(fgx, g, sc, env);
+    if (!pix || !this.sprite(fgx, 'stubs', `${w}x${h}|${g.room.doorX}|${g.wall}|${sc.winX}|${g.problems.window ? 1 : 0}|${sc.seed}`, [-(h + 0.5) * HW, Math.min((w - 0.5) * HH - 24, h * HH - 84), (w + 0.5) * HW, (w + h + 0.5) * HH + 4], (c, e) => S.drawStubs(c, g, sc, e))) S.drawStubs(fgx, g, sc, env);
     O.sort((a, b) => a.k - b.k);
     for (const d of O) d.f(fgx);
 
@@ -863,14 +981,9 @@ export class Renderer {
 
   drawWallGhost(ctx, g, gh, env) {
     this.wallOutline(ctx, gh.wall, gh.pos, gh.ok ? '#7dff9a' : '#ff5a5a', gh.ok ? 'rgba(125,255,154,0.18)' : 'rgba(255,90,90,0.25)');
-    const def = ITEMS[gh.type];
     const wi = { uid: gh.uid ?? 0, type: gh.type, wall: gh.wall, pos: gh.pos };
     ctx.globalAlpha = 0.8;
-    const [fx, fy] = gh.wall === 'N' ? P(gh.pos + 0.5, 0) : P(0, gh.pos + 0.5);
-    ctx.save();
-    ctx.transform(1, gh.wall === 'N' ? 0.5 : -0.5, 0, 1, fx, fy);
-    drawWallItem(ctx, def, wi, env);
-    ctx.restore();
+    this.wallItem(ctx, wi, env, 'gw');
     ctx.globalAlpha = 1;
   }
 

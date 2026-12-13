@@ -72,7 +72,8 @@ function layout() {
   R.setView(0, hh, R.W - pw, R.H - hh - ph);
 }
 function recenter() { layout(); app.R.fit(app.g || app.attract); }
-window.addEventListener('resize', () => { const g = app.g || app.attract; layout(); if (g) app.R.fit(g); });
+// The pixel art is re-cut for the new size once the window stops moving.
+window.addEventListener('resize', () => { const g = app.g || app.attract; layout(); if (g) app.R.fit(g, true); });
 
 // ───────────── attract mode behind the title ─────────────
 

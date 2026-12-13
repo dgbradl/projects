@@ -5,6 +5,7 @@
 import { P, box, cyl, ell, diamond, poly, shade, rgba, onFaceX, onFaceY } from './iso.js';
 import { cellsFor, itemCells } from './grid.js';
 import { hash2 } from './rng.js';
+import { muteGlow } from './pixel.js';
 
 const TAU = Math.PI * 2;
 export const BAR_H = 24;
@@ -722,13 +723,18 @@ export function drawWallItem(ctx, def, wi, env) {
   if (fn) fn(ctx, def, wi, env);
 }
 
-/** Small catalogue thumbnail of an item, drawn with the same code as the world. */
-export function itemIcon(def, size = 56) {
+/**
+ * Small catalogue thumbnail of an item, drawn with the same code as the world.
+ * opts.scale: canvas pixels per unit of `size` (default: the screen's);
+ * opts.flat: leave out soft glows, for a thumbnail that is about to become pixel art.
+ */
+export function itemIcon(def, size = 56, opts = {}) {
   const cv = document.createElement('canvas');
-  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const dpr = opts.scale || Math.min(2, window.devicePixelRatio || 1);
   cv.width = size * dpr; cv.height = size * dpr;
   cv.style.width = size + 'px'; cv.style.height = size + 'px';
   const ctx = cv.getContext('2d');
+  if (opts.flat) muteGlow(ctx);
   ctx.scale(dpr, dpr);
   const env = { t: 1.2, night: false, music: false, flicker: false };
   if (def.wall) {
@@ -750,6 +756,7 @@ export function itemIcon(def, size = 56) {
   const tmp = document.createElement('canvas');
   tmp.width = tmp.height = T;
   const tc = tmp.getContext('2d', { willReadFrequently: true });
+  if (opts.flat) muteGlow(tc);
   const s = Math.min(T / spanX, T / spanY) * 0.96;
   tc.translate(T / 2, T / 2);
   tc.scale(s, s);

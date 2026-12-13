@@ -32,6 +32,12 @@ test('opens a bar, survives a night, wakes up to day two', async ({ page }) => {
   });
   expect(colours).toBeGreaterThan(40);
 
+  // By default the bar is pixel art: its shell and furniture come from the sprite cache.
+  await expect.poll(() => page.evaluate(() => {
+    const ids = [...window.__game.app.R.world.map].filter(([, e]) => e.px).map(([id]) => id);
+    return ids.includes('shell') && ids.some((id) => id.startsWith('i'));
+  })).toBe(true);
+
   // Day: buy some stock, flip through the tabs, toggle the lighting.
   await page.click('.tabs [data-id="drinks"]');
   const cashBefore = await page.evaluate(() => window.__game.app.g.cash);
